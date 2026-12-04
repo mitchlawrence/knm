@@ -10,6 +10,9 @@ import passwordResetRouter from './routes/password-reset.ts'
 import residentsRouter from './routes/residents.js'
 import admissionsRouter from './routes/admissions.js'
 import staffAdminRouter from './routes/staff-admin.js'
+import residentWorkflowsRouter from './routes/resident-workflows.js'
+import residentIdentificationRouter from './routes/resident-identification.js'
+import residentDocumentsRouter from './routes/resident-documents.js'
 
 const configuredOrigins = process.env.FRONTEND_ORIGINS
 
@@ -39,7 +42,7 @@ const app = express()
 app.disable('x-powered-by')
 app.set('trust proxy', 1)
 app.use(helmet())
-app.use(cors({ origin: allowedOrigins, credentials: true, methods: ['GET', 'PATCH', 'POST'] }))
+app.use(cors({ origin: allowedOrigins, credentials: true, methods: ['GET', 'PATCH', 'POST', 'PUT'] }))
 app.use(express.json({ limit: '16kb' }))
 app.use(
   '/api',
@@ -68,6 +71,9 @@ app.use('/api/auth', authRouter)
 app.use('/api/auth/password-reset', passwordResetRouter)
 app.use('/api/contact', contactRouter)
 app.use('/api/admin/staff', staffAdminRouter)
+app.use('/api/mis', residentIdentificationRouter)
+app.use('/api/mis', residentDocumentsRouter)
+app.use('/api/mis', residentWorkflowsRouter)
 app.use('/api/mis/residents', residentsRouter)
 app.use('/api/mis/admissions', admissionsRouter)
 app.use('/api', (_request, response) => {

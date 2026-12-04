@@ -13,21 +13,43 @@ interface AdmissionRow extends QueryResultRow {
   nameStatus: 'known' | 'assigned' | 'unknown'
   sex: 'female' | 'male' | 'unknown'
   referralSource: 'family' | 'barangay' | 'police' | 'hospital' | 'self' | 'other'
+  referralSourceOtherDetail: string | null
   referredBy: string | null
   referralDate: string
   reason: string
-  status: 'in_progress' | 'declined' | 'withdrawn'
+  birthDate: string | null
+  birthDateEstimated: boolean
+  birthplace: string | null
+  homeAddress: string | null
+  contactNumber: string | null
+  emergencyContactName: string | null
+  emergencyContactRelationship: string | null
+  emergencyContactNumber: string | null
+  caseType: string | null
+  otherCaseTypeDetail: string | null
+  careLevel: string | null
+  status: 'in_progress' | 'declined' | 'withdrawn' | 'admitted'
+  residentId: string | null
+  admittedAt: Date | null
   createdAt: Date
   updatedAt: Date
   closedAt: Date | null
+  progress?: number
+  waitingOn?: string | null
 }
 
 const admissionInputSchema = z
   .object({
     applicantName: z.string().trim().min(2).max(160),
     nameStatus: z.enum(['known', 'assigned', 'unknown']),
-    sex: z.enum(['female', 'male', 'unknown']),
+    sex: z.enum(['female', 'male']),
     referralSource: z.enum(['family', 'barangay', 'police', 'hospital', 'self', 'other']),
+    referralSourceOtherDetail: z
+      .string()
+      .trim()
+      .max(160)
+      .nullable()
+      .transform((value) => value || null),
     referredBy: z
       .string()
       .trim()
@@ -39,12 +61,68 @@ const admissionInputSchema = z
       .transform((value) => value || null),
     referralDate: z.iso.date(),
     reason: z.string().trim().min(5).max(2000),
+    birthDate: z.iso.date().nullable().default(null),
+    birthDateEstimated: z.boolean().default(false),
+    birthplace: z.string().trim().max(160).nullable().default(null),
+    homeAddress: z.string().trim().max(500).nullable().default(null),
+    contactNumber: z.string().trim().max(40).nullable().default(null),
+    emergencyContactName: z.string().trim().max(160).nullable().default(null),
+    emergencyContactRelationship: z.string().trim().max(120).nullable().default(null),
+    emergencyContactNumber: z.string().trim().max(40).nullable().default(null),
+    caseType: z
+      .enum([
+        'abandoned',
+        'neglected',
+        'homeless',
+        'found_wandering',
+        'indigent',
+        'family_referred',
+        'other',
+      ])
+      .nullable()
+      .default(null),
+    otherCaseTypeDetail: z.string().trim().max(160).nullable().default(null),
+    careLevel: z
+      .enum(['independent', 'needs_assistance', 'wheelchair', 'bedridden'])
+      .nullable()
+      .default(null),
   })
   .strict()
   .refine((admission) => admission.referralDate <= new Date().toISOString().slice(0, 10), {
     path: ['referralDate'],
     message: 'Referral date cannot be in the future.',
   })
+  .refine(
+    (admission) =>
+      admission.referralSource !== 'other' ||
+      Boolean(admission.referralSourceOtherDetail && admission.referralSourceOtherDetail.length >= 2),
+    {
+      path: ['referralSourceOtherDetail'],
+      message: 'Describe the referral source when Other is selected.',
+    },
+  )
+  .refine((admission) => !admission.birthDateEstimated || admission.birthDate !== null, {
+    path: ['birthDate'],
+    message: 'Enter the estimated birth date or clear the estimated-date option.',
+  })
+  .refine(
+    (admission) =>
+      admission.birthDate === null ||
+      admission.birthDate <= new Date().toISOString().slice(0, 10),
+    {
+      path: ['birthDate'],
+      message: 'Birth date cannot be in the future.',
+    },
+  )
+  .refine(
+    (admission) =>
+      admission.caseType !== 'other' ||
+      Boolean(admission.otherCaseTypeDetail && admission.otherCaseTypeDetail.length >= 2),
+    {
+      path: ['otherCaseTypeDetail'],
+      message: 'Describe the case type when Other is selected.',
+    },
+  )
 
 const admissionStatusSchema = z
   .object({
@@ -62,9 +140,20 @@ const admissionRateLimit = rateLimit({
 const admissionColumns = `id, admission_number AS "admissionNumber",
                           applicant_name AS "applicantName", name_status AS "nameStatus",
                           sex, referral_source AS "referralSource",
+                          referral_source_other_detail AS "referralSourceOtherDetail",
                           referred_by AS "referredBy", referral_date::text AS "referralDate",
-                          reason, status, created_at AS "createdAt",
-                          updated_at AS "updatedAt", closed_at AS "closedAt"`
+                          reason, birth_date::text AS "birthDate",
+                          birth_date_estimated AS "birthDateEstimated", birthplace,
+                          home_address AS "homeAddress", contact_number AS "contactNumber",
+                          emergency_contact_name AS "emergencyContactName",
+                          emergency_contact_relationship AS "emergencyContactRelationship",
+                          emergency_contact_number AS "emergencyContactNumber",
+                          case_type AS "caseType",
+                          other_case_type_detail AS "otherCaseTypeDetail",
+                          care_level AS "careLevel", status,
+                          resident_id AS "residentId", admitted_at AS "admittedAt",
+                          created_at AS "createdAt", updated_at AS "updatedAt",
+                          closed_at AS "closedAt"`
 
 const admissionsRouter = Router()
 
@@ -77,25 +166,98 @@ function requireAdmissionManager(request: Request, response: Response, next: Nex
   next()
 }
 
-admissionsRouter.use(admissionRateLimit, requireAccessToken, requireAdmissionManager)
+admissionsRouter.use(admissionRateLimit, requireAccessToken)
 
-admissionsRouter.get('/', async (_request, response) => {
+admissionsRouter.get('/', (request, response, next) => {
+  if (!['admin', 'social_worker', 'nurse'].includes(request.auth?.roleKey ?? '')) {
+    response.status(403).json({ error: 'Admission applications are restricted to authorized staff.' })
+    return
+  }
+
+  next()
+}, async (request, response) => {
   try {
     const result = await getDatabasePool().query<AdmissionRow>(
-      `SELECT ${admissionColumns}
-       FROM admissions
+      `SELECT ${admissionColumns},
+              CASE
+                WHEN a.status <> 'in_progress' THEN 100
+                ELSE (
+                  20
+                  + CASE WHEN a.case_type IS NOT NULL AND a.care_level IS NOT NULL THEN 20 ELSE 0 END
+                  + CASE WHEN EXISTS (
+                      SELECT 1 FROM health_assessments h WHERE h.admission_id = a.id
+                    ) THEN 20 ELSE 0 END
+                  + CASE WHEN EXISTS (
+                      SELECT 1 FROM room_assignments ra
+                      WHERE ra.admission_id = a.id AND ra.released_at IS NULL
+                    ) THEN 20 ELSE 0 END
+                  + CASE WHEN EXISTS (
+                      SELECT 1 FROM resident_face_enrollments f
+                      WHERE f.admission_id = a.id AND f.revoked_at IS NULL
+                    ) THEN 20 ELSE 0 END
+                )
+              END AS progress,
+              CASE
+                WHEN a.status <> 'in_progress' THEN NULL
+                WHEN a.case_type IS NULL OR a.care_level IS NULL THEN 'Social worker'
+                WHEN NOT EXISTS (
+                  SELECT 1 FROM health_assessments h WHERE h.admission_id = a.id
+                ) THEN 'Nurse'
+                WHEN NOT EXISTS (
+                  SELECT 1 FROM room_assignments ra
+                  WHERE ra.admission_id = a.id AND ra.released_at IS NULL
+                ) OR NOT EXISTS (
+                  SELECT 1 FROM resident_face_enrollments f
+                  WHERE f.admission_id = a.id AND f.revoked_at IS NULL
+                ) THEN 'Social worker'
+                ELSE 'Ready for review'
+              END AS "waitingOn"
+       FROM admissions a
        ORDER BY CASE status WHEN 'in_progress' THEN 0 ELSE 1 END,
                 referral_date DESC, admission_number DESC`,
     )
 
-    response.status(200).json({ admissions: result.rows })
+    const admissions =
+      request.auth?.roleKey === 'nurse'
+        ? result.rows.map(
+            ({
+              id,
+              admissionNumber,
+              applicantName,
+              nameStatus,
+              sex,
+              referralDate,
+              status,
+              createdAt,
+              updatedAt,
+              closedAt,
+              progress,
+              waitingOn,
+            }) => ({
+              id,
+              admissionNumber,
+              applicantName,
+              nameStatus,
+              sex,
+              referralDate,
+              status,
+              createdAt,
+              updatedAt,
+              closedAt,
+              progress,
+              waitingOn,
+            }),
+          )
+        : result.rows
+
+    response.status(200).json({ admissions })
   } catch (error) {
     console.error('Admission register request failed.', error)
     response.status(503).json({ error: 'Admission applications are temporarily unavailable.' })
   }
 })
 
-admissionsRouter.post('/', async (request, response) => {
+admissionsRouter.post('/', requireAdmissionManager, async (request, response) => {
   const parsed = admissionInputSchema.safeParse(request.body)
 
   if (!parsed.success) {
@@ -117,12 +279,16 @@ admissionsRouter.post('/', async (request, response) => {
     const result = await getDatabasePool().query<AdmissionRow>(
       `INSERT INTO admissions (
          id, admission_number, applicant_name, name_status, sex, referral_source,
-         referred_by, referral_date, reason, created_by, updated_by
+         referral_source_other_detail, referred_by, referral_date, reason, created_by, updated_by
+         , birth_date, birth_date_estimated, birthplace, home_address, contact_number,
+         emergency_contact_name, emergency_contact_relationship, emergency_contact_number,
+         case_type, other_case_type_detail, care_level
        )
        VALUES (
-         $1, EXTRACT(YEAR FROM $7::date)::text || '-' ||
+         $1, EXTRACT(YEAR FROM $8::date)::text || '-' ||
            lpad(nextval('admission_number_seq')::text, 3, '0'),
-         $2, $3, $4, $5, $6, $7, $8, $9, $9
+         $2, $3, $4, $5, $6, $7, $8, $9, $10, $10,
+         $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21
        )
        RETURNING ${admissionColumns}`,
       [
@@ -131,10 +297,22 @@ admissionsRouter.post('/', async (request, response) => {
         parsed.data.nameStatus,
         parsed.data.sex,
         parsed.data.referralSource,
+        parsed.data.referralSourceOtherDetail,
         parsed.data.referredBy,
         parsed.data.referralDate,
         parsed.data.reason,
         staffId,
+        parsed.data.birthDate,
+        parsed.data.birthDateEstimated,
+        parsed.data.birthplace,
+        parsed.data.homeAddress,
+        parsed.data.contactNumber,
+        parsed.data.emergencyContactName,
+        parsed.data.emergencyContactRelationship,
+        parsed.data.emergencyContactNumber,
+        parsed.data.caseType,
+        parsed.data.otherCaseTypeDetail,
+        parsed.data.careLevel,
       ],
     )
 
@@ -145,7 +323,7 @@ admissionsRouter.post('/', async (request, response) => {
   }
 })
 
-admissionsRouter.patch('/:admissionId', async (request, response) => {
+admissionsRouter.patch('/:admissionId', requireAdmissionManager, async (request, response) => {
   const parsedId = z.string().uuid().safeParse(request.params.admissionId)
   const parsed = admissionInputSchema.safeParse(request.body)
 
@@ -171,21 +349,45 @@ admissionsRouter.patch('/:admissionId', async (request, response) => {
            name_status = $2,
            sex = $3,
            referral_source = $4,
-           referred_by = $5,
-           referral_date = $6,
-           reason = $7,
-           updated_by = $8,
+           referral_source_other_detail = $5,
+           referred_by = $6,
+           referral_date = $7,
+           reason = $8,
+           birth_date = $9,
+           birth_date_estimated = $10,
+           birthplace = $11,
+           home_address = $12,
+           contact_number = $13,
+           emergency_contact_name = $14,
+           emergency_contact_relationship = $15,
+           emergency_contact_number = $16,
+           case_type = $17,
+           other_case_type_detail = $18,
+           care_level = $19,
+           updated_by = $20,
            updated_at = now()
-       WHERE id = $9 AND status = 'in_progress'
+       WHERE id = $21 AND status = 'in_progress'
        RETURNING ${admissionColumns}`,
       [
         parsed.data.applicantName,
         parsed.data.nameStatus,
         parsed.data.sex,
         parsed.data.referralSource,
+        parsed.data.referralSourceOtherDetail,
         parsed.data.referredBy,
         parsed.data.referralDate,
         parsed.data.reason,
+        parsed.data.birthDate,
+        parsed.data.birthDateEstimated,
+        parsed.data.birthplace,
+        parsed.data.homeAddress,
+        parsed.data.contactNumber,
+        parsed.data.emergencyContactName,
+        parsed.data.emergencyContactRelationship,
+        parsed.data.emergencyContactNumber,
+        parsed.data.caseType,
+        parsed.data.otherCaseTypeDetail,
+        parsed.data.careLevel,
         staffId,
         parsedId.data,
       ],
@@ -204,7 +406,7 @@ admissionsRouter.patch('/:admissionId', async (request, response) => {
   }
 })
 
-admissionsRouter.patch('/:admissionId/status', async (request, response) => {
+admissionsRouter.patch('/:admissionId/status', requireAdmissionManager, async (request, response) => {
   const parsedId = z.string().uuid().safeParse(request.params.admissionId)
   const parsed = admissionStatusSchema.safeParse(request.body)
 

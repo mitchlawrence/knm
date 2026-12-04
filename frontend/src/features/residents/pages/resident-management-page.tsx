@@ -21,6 +21,7 @@ const caseTypes: Array<{ key: ResidentCaseType; label: string }> = [
   { key: 'found_wandering', label: 'Found wandering' },
   { key: 'indigent', label: 'Indigent' },
   { key: 'family_referred', label: 'Family-referred' },
+  { key: 'other', label: 'Other' },
 ]
 
 const careLevels: Array<{ key: ResidentCareLevel; label: string }> = [
@@ -37,7 +38,6 @@ const nameStatuses: Array<{ key: ResidentNameStatus; label: string }> = [
 ]
 
 const sexOptions: Array<{ key: ResidentSex; label: string }> = [
-  { key: 'unknown', label: 'Unknown' },
   { key: 'female', label: 'Female' },
   { key: 'male', label: 'Male' },
 ]
@@ -76,25 +76,23 @@ function calculateAge(birthDate: string | null) {
   return age
 }
 
-function displayDate(value: string) {
-  return new Date(value).toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  })
-}
-
 export default function ResidentManagementPage() {
   const [pageState, setPageState] = useState<PageState>('loading')
   const [session, setSession] = useState<AuthSession | null>(null)
   const [residents, setResidents] = useState<ResidentRecord[]>([])
   const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'discharged'>(() => {
+    const status = new URLSearchParams(window.location.search).get('status')
+    return status === 'discharged' || status === 'all' ? status : 'active'
+  })
+  const [roomFilter, setRoomFilter] = useState('all')
   const [caseFilter, setCaseFilter] = useState<ResidentCaseType | 'all'>('all')
   const [careFilter, setCareFilter] = useState<ResidentCareLevel | 'all'>('all')
   const [pageError, setPageError] = useState('')
   const [dialogError, setDialogError] = useState('')
   const [notice, setNotice] = useState('')
   const [formTarget, setFormTarget] = useState<ResidentRecord | null | undefined>(undefined)
+  const [selectedCaseType, setSelectedCaseType] = useState<ResidentCaseType | ''>('')
   const [isSaving, setIsSaving] = useState(false)
 
   useEffect(() => {
@@ -163,12 +161,16 @@ export default function ResidentManagementPage() {
 
         return (
           matchesSearch &&
+          (statusFilter === 'all' || resident.status === statusFilter) &&
+          (roomFilter === 'all' || (resident.roomCode ?? '') === roomFilter) &&
           (caseFilter === 'all' || resident.caseType === caseFilter) &&
           (careFilter === 'all' || resident.careLevel === careFilter)
         )
       },
     )
-  }, [residents, search, caseFilter, careFilter])
+  }, [residents, search, statusFilter, roomFilter, caseFilter, careFilter])
+
+  const availableRooms = [...new Set(residents.map((resident) => resident.roomCode).filter((value): value is string => Boolean(value)))].sort()
 
   async function reloadResidents() {
     setResidents(await listResidents())
@@ -194,6 +196,7 @@ export default function ResidentManagementPage() {
     const nameStatus = selectedOption(nameStatuses, formData.get('nameStatus'))
     const sex = selectedOption(sexOptions, formData.get('sex'))
     const caseType = selectedOption(caseTypes, formData.get('caseType'))
+    const otherCaseTypeDetail = String(formData.get('otherCaseTypeDetail') ?? '').trim() || null
     const careLevel = selectedOption(careLevels, formData.get('careLevel'))
     const birthDate = String(formData.get('birthDate') ?? '') || null
     const birthDateEstimated = formData.get('birthDateEstimated') === 'on'
@@ -210,13 +213,27 @@ export default function ResidentManagementPage() {
       return
     }
 
+    if (caseType === 'other' && (!otherCaseTypeDetail || otherCaseTypeDetail.length < 2)) {
+      setDialogError('Describe the case type when Other is selected.')
+      setIsSaving(false)
+      return
+    }
+
     const input: ResidentInput = {
       fullName: String(formData.get('fullName') ?? ''),
       nameStatus,
       sex,
       birthDate,
       birthDateEstimated,
+      birthplace: String(formData.get('birthplace') ?? '').trim() || null,
+      homeAddress: String(formData.get('homeAddress') ?? '').trim() || null,
+      contactNumber: String(formData.get('contactNumber') ?? '').trim() || null,
+      emergencyContactName: String(formData.get('emergencyContactName') ?? '').trim() || null,
+      emergencyContactRelationship:
+        String(formData.get('emergencyContactRelationship') ?? '').trim() || null,
+      emergencyContactNumber: String(formData.get('emergencyContactNumber') ?? '').trim() || null,
       caseType,
+      otherCaseTypeDetail,
       careLevel,
     }
 
@@ -305,13 +322,14 @@ export default function ResidentManagementPage() {
               </p>
               <h1 className="mt-1 text-2xl font-bold text-ink">Residents</h1>
               <p className="mt-1 max-w-2xl text-sm text-stone-600">
-                Search resident records by name or assigned resident number, and filter by case or care level.
+                Review resident details, room assignments, biometrics, and in/out status.
               </p>
             </div>
             <button
               className="inline-flex min-h-10 items-center gap-2 rounded-md bg-[#78002f] px-4 text-sm font-semibold text-white transition hover:bg-[#5e0025]"
               onClick={() => {
                 setDialogError('')
+                setSelectedCaseType('')
                 setFormTarget(null)
               }}
               type="button"
@@ -333,6 +351,30 @@ export default function ResidentManagementPage() {
           )}
 
           <div className="overflow-hidden rounded-lg border border-[#f1dddd] bg-white">
+            <div aria-label="Resident status" className="flex gap-5 border-b border-[#f1dddd] px-3" role="tablist">
+              {(['active', 'discharged', 'all'] as const).map((status) => {
+                const count = status === 'all' ? residents.length : residents.filter((resident) => resident.status === status).length
+                return (
+                  <button
+                    aria-selected={statusFilter === status}
+                    className={`border-b-2 px-1 py-3 text-sm font-semibold capitalize ${statusFilter === status ? 'border-[#78002f] text-[#78002f]' : 'border-transparent text-stone-500 hover:text-stone-800'}`}
+                    key={status}
+                    onClick={() => {
+                      setStatusFilter(status)
+                      const url = new URL(window.location.href)
+                      if (status === 'all') url.searchParams.set('status', 'all')
+                      else if (status === 'discharged') url.searchParams.set('status', 'discharged')
+                      else url.searchParams.delete('status')
+                      window.history.replaceState(null, '', `${url.pathname}${url.search}`)
+                    }}
+                    role="tab"
+                    type="button"
+                  >
+                    {status === 'all' ? 'All residents' : status} <span className="ml-1 text-xs">{count}</span>
+                  </button>
+                )
+              })}
+            </div>
             <div className="flex flex-wrap items-center gap-2 border-b border-[#f1dddd] p-3">
               <label className="relative block w-full sm:max-w-sm">
                 <span className="sr-only">Search residents</span>
@@ -348,6 +390,18 @@ export default function ResidentManagementPage() {
                   type="search"
                   value={search}
                 />
+              </label>
+              <label>
+                <span className="sr-only">Filter by room</span>
+                <select
+                  className="min-h-10 rounded-md border border-[#e6d1d1] bg-white px-3 text-sm text-stone-700 outline-none focus:border-[#9b1850]"
+                  onChange={(event) => setRoomFilter(event.currentTarget.value)}
+                  value={roomFilter}
+                >
+                  <option value="all">All rooms</option>
+                  <option value="">Unassigned</option>
+                  {availableRooms.map((room) => <option key={room} value={room}>{room}</option>)}
+                </select>
               </label>
               <label>
                 <span className="sr-only">Filter by case type</span>
@@ -401,15 +455,16 @@ export default function ResidentManagementPage() {
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[920px] text-left text-sm">
+                <table className="w-full min-w-[1080px] text-left text-sm">
                   <thead className="bg-[#fff9f9] text-xs text-stone-600">
                     <tr>
                       <th className="px-3 py-3 font-semibold">Resident</th>
                       <th className="px-3 py-3 font-semibold">Age · sex</th>
                       <th className="px-3 py-3 font-semibold">Case type</th>
-                      <th className="px-3 py-3 font-semibold">Care level</th>
-                      <th className="px-3 py-3 font-semibold">Name status</th>
-                      <th className="px-3 py-3 font-semibold">Updated</th>
+                      <th className="px-3 py-3 font-semibold">Room</th>
+                      <th className="px-3 py-3 font-semibold">Biometrics / QR</th>
+                      <th className="px-3 py-3 font-semibold">In / out</th>
+                      <th className="px-3 py-3 font-semibold">Status</th>
                       <th className="px-3 py-3 font-semibold">Actions</th>
                     </tr>
                   </thead>
@@ -428,34 +483,65 @@ export default function ResidentManagementPage() {
                               ? 'Age unknown'
                               : `${resident.birthDateEstimated ? '~' : ''}${age} years`}
                             <span className="text-stone-400"> · </span>
-                            {labelFor(sexOptions, resident.sex)}
+                            {resident.sex === 'unknown'
+                              ? 'Not recorded'
+                              : labelFor(sexOptions, resident.sex)}
                           </td>
                           <td className="px-3 py-3.5 text-stone-700">
-                            {labelFor(caseTypes, resident.caseType)}
-                          </td>
-                          <td className="px-3 py-3.5 text-stone-700">
-                            {labelFor(careLevels, resident.careLevel)}
+                            {resident.caseType === 'other' && resident.otherCaseTypeDetail
+                              ? `Other: ${resident.otherCaseTypeDetail}`
+                              : labelFor(caseTypes, resident.caseType)}
                           </td>
                           <td className="px-3 py-3.5">
-                            <span className="rounded-full bg-[#f7e8ee] px-2.5 py-1 text-xs font-semibold text-[#8a1646]">
-                              {labelFor(nameStatuses, resident.nameStatus)}
+                            {resident.roomCode ?? <span className="text-stone-500">Unassigned</span>}
+                          </td>
+                          <td className="px-3 py-3.5">
+                            <div className="flex flex-wrap gap-1">
+                              <span className={`rounded-full px-2 py-1 text-[11px] font-semibold ${resident.faceEnrolled ? 'bg-emerald-50 text-emerald-800' : 'bg-stone-100 text-stone-600'}`}>Face {resident.faceEnrolled ? 'registered' : 'not registered'}</span>
+                              <span className={`rounded-full px-2 py-1 text-[11px] font-semibold ${resident.qrIssued ? 'bg-emerald-50 text-emerald-800' : 'bg-stone-100 text-stone-600'}`}>QR {resident.qrIssued ? 'issued' : 'not issued'}</span>
+                            </div>
+                          </td>
+                          <td className="px-3 py-3.5">
+                            {resident.outdoorStatus === 'out' ? (
+                              <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900">Out</span>
+                            ) : resident.outdoorStatus === 'in' ? (
+                              <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">In</span>
+                            ) : <span className="text-xs text-stone-500">No recent log</span>}
+                          </td>
+                          <td className="px-3 py-3.5">
+                            <span
+                              className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                                resident.status === 'active'
+                                  ? 'bg-emerald-50 text-emerald-800'
+                                  : 'bg-stone-100 text-stone-700'
+                              }`}
+                            >
+                              {resident.status}
                             </span>
                           </td>
-                          <td className="px-3 py-3.5 text-stone-600">
-                            {displayDate(resident.updatedAt)}
-                          </td>
                           <td className="px-3 py-3.5">
-                            <button
-                              className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-[#dfcccc] px-3 text-xs font-semibold text-stone-700 hover:bg-stone-50"
-                              onClick={() => {
-                                setDialogError('')
-                                setFormTarget(resident)
-                              }}
-                              type="button"
-                            >
-                              <Pencil aria-hidden="true" size={14} />
-                              Edit
-                            </button>
+                            <div className="flex items-center gap-2">
+                              <a
+                                className="inline-flex min-h-8 items-center rounded-md border border-[#dfcccc] px-3 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+                                href={`/mis/residents/${encodeURIComponent(resident.id)}`}
+                              >
+                                View profile
+                              </a>
+                              {resident.status === 'active' && (
+                                <button
+                                  className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-[#dfcccc] px-3 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+                                  onClick={() => {
+                                    setDialogError('')
+                                    setSelectedCaseType(resident.caseType)
+                                    setFormTarget(resident)
+                                  }}
+                                  type="button"
+                                >
+                                  <Pencil aria-hidden="true" size={14} />
+                                  Edit
+                                </button>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       )
@@ -535,10 +621,15 @@ export default function ResidentManagementPage() {
                 Sex
                 <select
                   className="min-h-11 rounded-xl border border-stone-300 bg-white px-3 font-normal outline-none focus:border-wine-800 focus:ring-2 focus:ring-wine-800/15"
-                  defaultValue={formTarget?.sex ?? 'unknown'}
+                  defaultValue={
+                    formTarget?.sex === 'female' || formTarget?.sex === 'male' ? formTarget.sex : ''
+                  }
                   name="sex"
                   required
                 >
+                  <option disabled value="">
+                    Choose sex
+                  </option>
                   {sexOptions.map((option) => (
                     <option key={option.key} value={option.key}>
                       {option.label}
@@ -565,10 +656,69 @@ export default function ResidentManagementPage() {
                 Birth date is estimated
               </label>
               <label className="grid gap-2 text-sm font-semibold text-ink">
+                Birthplace
+                <input
+                  className="min-h-11 rounded-xl border border-stone-300 px-3 font-normal"
+                  defaultValue={formTarget?.birthplace ?? ''}
+                  maxLength={160}
+                  name="birthplace"
+                />
+              </label>
+              <label className="grid gap-2 text-sm font-semibold text-ink">
+                Contact number
+                <input
+                  className="min-h-11 rounded-xl border border-stone-300 px-3 font-normal"
+                  defaultValue={formTarget?.contactNumber ?? ''}
+                  maxLength={40}
+                  name="contactNumber"
+                />
+              </label>
+              <label className="grid gap-2 text-sm font-semibold text-ink sm:col-span-2">
+                Home address
+                <textarea
+                  className="min-h-20 rounded-xl border border-stone-300 px-3 py-2 font-normal"
+                  defaultValue={formTarget?.homeAddress ?? ''}
+                  maxLength={500}
+                  name="homeAddress"
+                />
+              </label>
+              <label className="grid gap-2 text-sm font-semibold text-ink">
+                Emergency contact name
+                <input
+                  className="min-h-11 rounded-xl border border-stone-300 px-3 font-normal"
+                  defaultValue={formTarget?.emergencyContactName ?? ''}
+                  maxLength={160}
+                  name="emergencyContactName"
+                />
+              </label>
+              <label className="grid gap-2 text-sm font-semibold text-ink">
+                Emergency contact relationship
+                <input
+                  className="min-h-11 rounded-xl border border-stone-300 px-3 font-normal"
+                  defaultValue={formTarget?.emergencyContactRelationship ?? ''}
+                  maxLength={120}
+                  name="emergencyContactRelationship"
+                />
+              </label>
+              <label className="grid gap-2 text-sm font-semibold text-ink">
+                Emergency contact number
+                <input
+                  className="min-h-11 rounded-xl border border-stone-300 px-3 font-normal"
+                  defaultValue={formTarget?.emergencyContactNumber ?? ''}
+                  maxLength={40}
+                  name="emergencyContactNumber"
+                />
+              </label>
+              <label className="grid gap-2 text-sm font-semibold text-ink">
                 Case type
                 <select
                   className="min-h-11 rounded-xl border border-stone-300 bg-white px-3 font-normal outline-none focus:border-wine-800 focus:ring-2 focus:ring-wine-800/15"
-                  defaultValue={formTarget?.caseType ?? ''}
+                  onChange={(event) =>
+                    setSelectedCaseType(
+                      selectedOption(caseTypes, event.currentTarget.value) ?? '',
+                    )
+                  }
+                  value={selectedCaseType}
                   name="caseType"
                   required
                 >
@@ -582,6 +732,20 @@ export default function ResidentManagementPage() {
                   ))}
                 </select>
               </label>
+              {selectedCaseType === 'other' && (
+                <label className="grid gap-2 text-sm font-semibold text-ink">
+                  Specify case type
+                  <input
+                    autoComplete="off"
+                    className="min-h-11 rounded-xl border border-stone-300 px-3 font-normal outline-none focus:border-wine-800 focus:ring-2 focus:ring-wine-800/15"
+                    defaultValue={formTarget?.otherCaseTypeDetail ?? ''}
+                    maxLength={160}
+                    minLength={2}
+                    name="otherCaseTypeDetail"
+                    required
+                  />
+                </label>
+              )}
               <label className="grid gap-2 text-sm font-semibold text-ink">
                 Care level
                 <select

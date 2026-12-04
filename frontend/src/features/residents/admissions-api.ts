@@ -1,7 +1,8 @@
 import { authenticatedFetch } from '../auth/api'
 
 export type AdmissionNameStatus = 'known' | 'assigned' | 'unknown'
-export type AdmissionSex = 'female' | 'male' | 'unknown'
+export type AdmissionSex = 'female' | 'male'
+export type AdmissionRecordSex = AdmissionSex | 'unknown'
 export type AdmissionReferralSource =
   | 'family'
   | 'barangay'
@@ -9,22 +10,51 @@ export type AdmissionReferralSource =
   | 'hospital'
   | 'self'
   | 'other'
-export type AdmissionStatus = 'in_progress' | 'declined' | 'withdrawn'
+export type AdmissionCaseType =
+  | 'abandoned'
+  | 'neglected'
+  | 'homeless'
+  | 'found_wandering'
+  | 'indigent'
+  | 'family_referred'
+  | 'other'
+export type AdmissionCareLevel =
+  | 'independent'
+  | 'needs_assistance'
+  | 'wheelchair'
+  | 'bedridden'
+export type AdmissionStatus = 'in_progress' | 'declined' | 'withdrawn' | 'admitted'
 
 export interface AdmissionApplication {
   id: string
   admissionNumber: string
   applicantName: string
   nameStatus: AdmissionNameStatus
-  sex: AdmissionSex
+  sex: AdmissionRecordSex
   referralSource: AdmissionReferralSource
+  referralSourceOtherDetail: string | null
   referredBy: string | null
   referralDate: string
   reason: string
+  birthDate: string | null
+  birthDateEstimated: boolean
+  birthplace: string | null
+  homeAddress: string | null
+  contactNumber: string | null
+  emergencyContactName: string | null
+  emergencyContactRelationship: string | null
+  emergencyContactNumber: string | null
+  caseType: AdmissionCaseType | null
+  otherCaseTypeDetail: string | null
+  careLevel: AdmissionCareLevel | null
   status: AdmissionStatus
+  residentId: string | null
+  admittedAt: string | null
   createdAt: string
   updatedAt: string
   closedAt: string | null
+  progress?: number
+  waitingOn?: string | null
 }
 
 export type AdmissionInput = Pick<
@@ -33,9 +63,21 @@ export type AdmissionInput = Pick<
   | 'nameStatus'
   | 'sex'
   | 'referralSource'
+  | 'referralSourceOtherDetail'
   | 'referredBy'
   | 'referralDate'
   | 'reason'
+  | 'birthDate'
+  | 'birthDateEstimated'
+  | 'birthplace'
+  | 'homeAddress'
+  | 'contactNumber'
+  | 'emergencyContactName'
+  | 'emergencyContactRelationship'
+  | 'emergencyContactNumber'
+  | 'caseType'
+  | 'otherCaseTypeDetail'
+  | 'careLevel'
 >
 
 interface AdmissionResponse {

@@ -1,7 +1,8 @@
 import { authenticatedFetch } from '../auth/api'
 
 export type ResidentNameStatus = 'known' | 'assigned' | 'unknown'
-export type ResidentSex = 'female' | 'male' | 'unknown'
+export type ResidentSex = 'female' | 'male'
+export type ResidentRecordSex = ResidentSex | 'unknown'
 export type ResidentCaseType =
   | 'abandoned'
   | 'neglected'
@@ -9,6 +10,7 @@ export type ResidentCaseType =
   | 'found_wandering'
   | 'indigent'
   | 'family_referred'
+  | 'other'
 export type ResidentCareLevel =
   | 'independent'
   | 'needs_assistance'
@@ -20,19 +22,46 @@ export interface ResidentRecord {
   residentNumber: string
   fullName: string
   nameStatus: ResidentNameStatus
-  sex: ResidentSex
+  sex: ResidentRecordSex
   birthDate: string | null
   birthDateEstimated: boolean
+  birthplace: string | null
+  homeAddress: string | null
+  contactNumber: string | null
+  emergencyContactName: string | null
+  emergencyContactRelationship: string | null
+  emergencyContactNumber: string | null
   caseType: ResidentCaseType
+  otherCaseTypeDetail: string | null
   careLevel: ResidentCareLevel
+  status: 'active' | 'discharged'
+  admissionDate: string | null
+  dischargedAt: string | null
+  dischargeReason: string | null
+  roomCode?: string | null
+  faceEnrolled?: boolean
+  qrIssued?: boolean
+  outdoorStatus?: 'out' | 'in' | null
   createdAt: string
   updatedAt: string
 }
 
-export type ResidentInput = Omit<
-  ResidentRecord,
-  'id' | 'residentNumber' | 'createdAt' | 'updatedAt'
->
+export interface ResidentInput {
+  fullName: string
+  nameStatus: ResidentNameStatus
+  sex: ResidentSex
+  birthDate: string | null
+  birthDateEstimated: boolean
+  birthplace: string | null
+  homeAddress: string | null
+  contactNumber: string | null
+  emergencyContactName: string | null
+  emergencyContactRelationship: string | null
+  emergencyContactNumber: string | null
+  caseType: ResidentCaseType
+  otherCaseTypeDetail: string | null
+  careLevel: ResidentCareLevel
+}
 
 interface ResidentResponse {
   resident: ResidentRecord
@@ -60,6 +89,11 @@ async function requestResidentApi<T>(path: string, init?: RequestInit): Promise<
 export async function listResidents() {
   const result = await requestResidentApi<ResidentListResponse>('')
   return result.residents
+}
+
+export async function getResident(id: string) {
+  const result = await requestResidentApi<ResidentResponse>(`/${encodeURIComponent(id)}`)
+  return result.resident
 }
 
 export async function createResident(input: ResidentInput) {

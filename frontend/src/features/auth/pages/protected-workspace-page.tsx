@@ -24,7 +24,7 @@ const workspaceDetails = {
     title: 'Outdoor In/Out Portal',
     heading: 'Resident journeys',
     description:
-      'Use this dedicated portal to record resident departures and returns after confirming their identity.',
+      'Use this dedicated caregiver workspace for resident identification and outdoor departure and return records.',
   },
 } as const
 
@@ -191,13 +191,13 @@ export default function ProtectedWorkspacePage({ context }: ProtectedWorkspacePa
                 </p>
                 <h2 className="mt-2 text-lg font-bold text-ink">Resident management</h2>
                 <p className="mt-2 text-sm leading-6 text-stone-600">
-                  Search the resident directory and maintain basic resident profiles.
+                  Review resident care, room occupancy, admissions, case files, and health records.
                 </p>
                 <a
                   className="mt-4 inline-flex min-h-9 items-center rounded-md bg-[#e31313] px-3 text-sm font-semibold text-white hover:bg-[#c70e0e]"
                   href="/mis/residents"
                 >
-                  Open residents
+                  Open resident management
                 </a>
               </article>
             )}
@@ -275,8 +275,16 @@ export default function ProtectedWorkspacePage({ context }: ProtectedWorkspacePa
               <h2 className="mt-6 font-display text-2xl">Outdoor access is verified</h2>
               <p className="mt-3 max-w-xl text-sm leading-6 text-white/80">
                 Only caregiver accounts can use this portal. Resident identification and in/out
-                logging will be available here.
+                recording are kept separate from the MIS.
               </p>
+              {session.staff.roleKey === 'caregiver' && (
+                <a
+                  className="mt-6 inline-flex min-h-10 items-center rounded-md bg-white px-4 text-sm font-semibold text-wine-900 hover:bg-rose-50"
+                  href="/outdoor/identification"
+                >
+                  Identify a resident
+                </a>
+              )}
             </article>
 
             <aside className="rounded-3xl border border-rose-200 bg-rose-50/70 p-7 sm:p-9">

@@ -17,7 +17,15 @@ import { useState, type ReactNode } from 'react'
 import logo from '../../../assets/logo.png'
 import type { AuthSession } from '../../auth/api'
 
-type ActiveItem = 'dashboard' | 'residents' | 'admissions' | 'staff'
+type ActiveItem =
+  | 'dashboard'
+  | 'overview'
+  | 'residents'
+  | 'admissions'
+  | 'case-records'
+  | 'health-records'
+  | 'rooms'
+  | 'staff'
 
 interface MisLayoutProps {
   session: AuthSession
@@ -130,10 +138,13 @@ export default function MisLayout({
   children,
 }: MisLayoutProps) {
   const [residentMenuOpen, setResidentMenuOpen] = useState(
-    activeItem === 'residents' || activeItem === 'admissions',
+    ['overview', 'residents', 'admissions', 'case-records', 'health-records'].includes(activeItem),
   )
   const [inventoryMenuOpen, setInventoryMenuOpen] = useState(false)
   const admin = session.staff.roleKey === 'admin'
+  const canManageResidents = admin || session.staff.roleKey === 'social_worker'
+  const canManageCases = admin || session.staff.roleKey === 'social_worker'
+  const canViewHealthRecords = admin || session.staff.roleKey === 'nurse'
 
   return (
     <div className="flex min-h-screen bg-[#fff4f3] text-ink">
@@ -173,25 +184,57 @@ export default function MisLayout({
           />
           {residentMenuOpen && (
             <div className="mt-1 grid gap-0.5">
-              <DisabledSidebarLink label="Overview" nested />
-              <SidebarLink
-                active={activeItem === 'residents'}
-                href="/mis/residents"
-                label="Residents"
-                nested
-              />
+              {canManageResidents && (
+                <SidebarLink
+                  active={activeItem === 'overview'}
+                  href="/mis/residents"
+                  label="Overview"
+                  nested
+                />
+              )}
+              {canManageResidents && (
+                <SidebarLink
+                  active={activeItem === 'residents'}
+                  href="/mis/residents/list"
+                  label="Residents"
+                  nested
+                />
+              )}
               <SidebarLink
                 active={activeItem === 'admissions'}
                 href="/mis/admissions"
                 label="Admissions"
                 nested
               />
-              <DisabledSidebarLink label="Case Records" nested />
-              <DisabledSidebarLink label="Health Records" nested />
+              {canManageCases && (
+                <SidebarLink
+                  active={activeItem === 'case-records'}
+                  href="/mis/cases"
+                  label="Case Records"
+                  nested
+                />
+              )}
+              {canViewHealthRecords && (
+                <SidebarLink
+                  active={activeItem === 'health-records'}
+                  href="/mis/health"
+                  label="Health Records"
+                  nested
+                />
+              )}
             </div>
           )}
           <div className="mt-1">
-            <DisabledSidebarLink icon={BedDouble} label="Room Management" />
+            {admin ? (
+              <SidebarLink
+                active={activeItem === 'rooms'}
+                href="/mis/rooms"
+                icon={BedDouble}
+                label="Room Management"
+              />
+            ) : (
+              <DisabledSidebarLink icon={BedDouble} label="Room Management" />
+            )}
             <DisabledSidebarLink icon={Wrench} label="Maintenance" />
           </div>
           <SectionToggle
@@ -288,15 +331,28 @@ export default function MisLayout({
           >
             Dashboard
           </a>
-          <a
-            aria-current={activeItem === 'residents' ? 'page' : undefined}
-            className={`shrink-0 rounded px-3 py-2 text-xs font-semibold ${
-              activeItem === 'residents' ? 'bg-[#e31313]' : 'hover:bg-white/10'
-            }`}
-            href="/mis/residents"
-          >
-            Residents
-          </a>
+          {canManageResidents && (
+            <a
+              aria-current={activeItem === 'overview' ? 'page' : undefined}
+              className={`shrink-0 rounded px-3 py-2 text-xs font-semibold ${
+                activeItem === 'overview' ? 'bg-[#e31313]' : 'hover:bg-white/10'
+              }`}
+              href="/mis/residents"
+            >
+              Overview
+            </a>
+          )}
+          {canManageResidents && (
+            <a
+              aria-current={activeItem === 'residents' ? 'page' : undefined}
+              className={`shrink-0 rounded px-3 py-2 text-xs font-semibold ${
+                activeItem === 'residents' ? 'bg-[#e31313]' : 'hover:bg-white/10'
+              }`}
+              href="/mis/residents/list"
+            >
+              Residents
+            </a>
+          )}
           <a
             aria-current={activeItem === 'admissions' ? 'page' : undefined}
             className={`shrink-0 rounded px-3 py-2 text-xs font-semibold ${
@@ -306,6 +362,39 @@ export default function MisLayout({
           >
             Admissions
           </a>
+          {canManageCases && (
+            <a
+              aria-current={activeItem === 'case-records' ? 'page' : undefined}
+              className={`shrink-0 rounded px-3 py-2 text-xs font-semibold ${
+                activeItem === 'case-records' ? 'bg-[#e31313]' : 'hover:bg-white/10'
+              }`}
+              href="/mis/cases"
+            >
+              Cases
+            </a>
+          )}
+          {canViewHealthRecords && (
+            <a
+              aria-current={activeItem === 'health-records' ? 'page' : undefined}
+              className={`shrink-0 rounded px-3 py-2 text-xs font-semibold ${
+                activeItem === 'health-records' ? 'bg-[#e31313]' : 'hover:bg-white/10'
+              }`}
+              href="/mis/health"
+            >
+              Health
+            </a>
+          )}
+          {admin && (
+            <a
+              aria-current={activeItem === 'rooms' ? 'page' : undefined}
+              className={`shrink-0 rounded px-3 py-2 text-xs font-semibold ${
+                activeItem === 'rooms' ? 'bg-[#e31313]' : 'hover:bg-white/10'
+              }`}
+              href="/mis/rooms"
+            >
+              Rooms
+            </a>
+          )}
           {admin && (
             <a
               aria-current={activeItem === 'staff' ? 'page' : undefined}

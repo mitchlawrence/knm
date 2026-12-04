@@ -45,3 +45,26 @@
     scroll-behavior: auto;
   }
 }
+
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+
+  .case-record-print,
+  .case-record-print * {
+    visibility: visible !important;
+  }
+
+  .case-record-print {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    padding: 1rem !important;
+    background: white !important;
+  }
+
+  .case-record-actions {
+    display: none !important;
+  }
+}
