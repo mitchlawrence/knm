@@ -1,24 +1,14 @@
 import 'dotenv/config'
 import { readdir, readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-import { createDatabasePool } from './pool.js'
+import { createDirectDatabasePool } from './pool.js'
 
 const migrationDirectory = fileURLToPath(new URL('../../db/migrations/', import.meta.url))
 const migrationNamePattern = /^\d{4}_[a-z0-9_]+\.sql$/
 const migrationLockKey = 741_206_031
 
 async function applyMigrations() {
-  const directDatabaseUrl = process.env.DIRECT_DATABASE_URL
-
-  if (!directDatabaseUrl) {
-    throw new Error('DIRECT_DATABASE_URL must be configured for database migrations.')
-  }
-
-  if (/-pooler(?:\.|$)/.test(new URL(directDatabaseUrl).hostname)) {
-    throw new Error('DIRECT_DATABASE_URL must use Neon direct endpoint, not its pooler.')
-  }
-
-  const pool = createDatabasePool(directDatabaseUrl)
+  const pool = createDirectDatabasePool()
 
   try {
     const client = await pool.connect()

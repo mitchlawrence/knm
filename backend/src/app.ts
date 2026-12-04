@@ -3,12 +3,22 @@ import cors from 'cors'
 import express, { type ErrorRequestHandler } from 'express'
 import rateLimit from 'express-rate-limit'
 import helmet from 'helmet'
+import { assertTokenSecretsConfigured } from './auth/tokens.js'
+import authRouter from './routes/auth.ts'
 import contactRouter from './routes/contact.js'
 
 const configuredOrigins = process.env.FRONTEND_ORIGINS
 
 if (process.env.NODE_ENV === 'production' && !configuredOrigins) {
   throw new Error('FRONTEND_ORIGINS must be configured in production.')
+}
+
+if (process.env.NODE_ENV === 'production' && !process.env.DATABASE_URL) {
+  throw new Error('DATABASE_URL must be configured in production.')
+}
+
+if (process.env.NODE_ENV === 'production') {
+  assertTokenSecretsConfigured()
 }
 
 const allowedOrigins = (configuredOrigins ?? 'http://localhost:5173')
@@ -25,7 +35,7 @@ const app = express()
 app.disable('x-powered-by')
 app.set('trust proxy', 1)
 app.use(helmet())
-app.use(cors({ origin: allowedOrigins, methods: ['GET', 'POST'] }))
+app.use(cors({ origin: allowedOrigins, credentials: true, methods: ['GET', 'POST'] }))
 app.use(express.json({ limit: '16kb' }))
 app.use(
   '/api',
@@ -41,6 +51,16 @@ app.get('/api/health', (_request, response) => {
   response.status(200).json({ status: 'ok' })
 })
 
+app.use('/api/auth', (request, response, next) => {
+  if (request.method === 'POST' && !allowedOrigins.includes(request.get('origin') ?? '')) {
+    response.status(403).json({ error: 'Request origin is not allowed.' })
+    return
+  }
+
+  next()
+})
+
+app.use('/api/auth', authRouter)
 app.use('/api/contact', contactRouter)
 app.use('/api', (_request, response) => {
   response.status(404).json({ error: 'API route not found.' })
