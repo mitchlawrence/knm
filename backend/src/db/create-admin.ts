@@ -3,9 +3,9 @@ import { randomUUID } from 'node:crypto'
 import { createInterface } from 'node:readline/promises'
 import { z } from 'zod'
 import { hashPassword } from '../auth/password.js'
+import { adminAccountMutationLockKey } from './locks.js'
 import { createDirectDatabasePool } from './pool.js'
 
-const adminLockKey = 741_206_032
 const adminDetailsSchema = z.object({
   fullName: z.string().trim().min(2).max(120),
   email: z.string().trim().email().max(254),
@@ -91,7 +91,7 @@ async function createInitialAdmin() {
 
     try {
       await client.query('BEGIN')
-      await client.query('SELECT pg_advisory_xact_lock($1)', [adminLockKey])
+      await client.query('SELECT pg_advisory_xact_lock($1)', [adminAccountMutationLockKey])
 
       const activeAdmins = await client.query(
         `SELECT id

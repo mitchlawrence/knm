@@ -210,6 +210,14 @@ export default function ProtectedWorkspacePage({ context }: ProtectedWorkspacePa
                   {error}
                 </p>
               )}
+              {context === 'mis' && session.staff.roleKey === 'admin' && (
+                <a
+                  className="mt-5 inline-flex min-h-10 items-center justify-center rounded-xl bg-wine-900 px-4 text-sm font-semibold text-white transition hover:bg-wine-950"
+                  href="/mis/staff"
+                >
+                  Manage staff accounts
+                </a>
+              )}
             </aside>
           </div>
         </section>

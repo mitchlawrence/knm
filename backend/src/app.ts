@@ -7,6 +7,7 @@ import { assertTokenSecretsConfigured } from './auth/tokens.js'
 import authRouter from './routes/auth.ts'
 import contactRouter from './routes/contact.js'
 import passwordResetRouter from './routes/password-reset.ts'
+import staffAdminRouter from './routes/staff-admin.js'
 
 const configuredOrigins = process.env.FRONTEND_ORIGINS
 
@@ -36,7 +37,7 @@ const app = express()
 app.disable('x-powered-by')
 app.set('trust proxy', 1)
 app.use(helmet())
-app.use(cors({ origin: allowedOrigins, credentials: true, methods: ['GET', 'POST'] }))
+app.use(cors({ origin: allowedOrigins, credentials: true, methods: ['GET', 'PATCH', 'POST'] }))
 app.use(express.json({ limit: '16kb' }))
 app.use(
   '/api',
@@ -64,6 +65,7 @@ app.use('/api/auth', (request, response, next) => {
 app.use('/api/auth', authRouter)
 app.use('/api/auth/password-reset', passwordResetRouter)
 app.use('/api/contact', contactRouter)
+app.use('/api/admin/staff', staffAdminRouter)
 app.use('/api', (_request, response) => {
   response.status(404).json({ error: 'API route not found.' })
 })
