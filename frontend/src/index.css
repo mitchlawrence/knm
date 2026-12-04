@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+@theme {
+  --color-wine-950: #41040f;
+  --color-wine-900: #690c20;
+  --color-wine-800: #7f1428;
+  --color-rose-50: #fff7f6;
+  --color-rose-100: #fdeceb;
+  --color-rose-200: #f1d8d6;
+  --color-rose-700: #a93443;
+  --color-ink: #281d20;
+  --font-display: Georgia, "Times New Roman", serif;
+}
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    min-width: 320px;
+    margin: 0;
+    @apply bg-white font-sans text-ink antialiased;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
