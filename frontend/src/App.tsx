@@ -5,6 +5,7 @@ import ForgotPasswordPage from './features/auth/pages/forgot-password-page'
 import ResetPasswordPage from './features/auth/pages/reset-password-page'
 import StaffManagementPage from './features/admin/pages/staff-management-page'
 import ResidentManagementPage from './features/residents/pages/resident-management-page'
+import AdmissionsManagementPage from './features/residents/pages/admissions-management-page'
 
 export default function App() {
   const path = window.location.pathname
@@ -23,6 +24,10 @@ export default function App() {
 
   if (path === '/mis/residents') {
     return <ResidentManagementPage />
+  }
+
+  if (path === '/mis/admissions') {
+    return <AdmissionsManagementPage />
   }
 
   if (path === '/mis/login') {

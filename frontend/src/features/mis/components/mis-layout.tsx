@@ -17,7 +17,7 @@ import { useState, type ReactNode } from 'react'
 import logo from '../../../assets/logo.png'
 import type { AuthSession } from '../../auth/api'
 
-type ActiveItem = 'dashboard' | 'residents' | 'staff'
+type ActiveItem = 'dashboard' | 'residents' | 'admissions' | 'staff'
 
 interface MisLayoutProps {
   session: AuthSession
@@ -129,7 +129,9 @@ export default function MisLayout({
   onSignOut,
   children,
 }: MisLayoutProps) {
-  const [residentMenuOpen, setResidentMenuOpen] = useState(activeItem === 'residents')
+  const [residentMenuOpen, setResidentMenuOpen] = useState(
+    activeItem === 'residents' || activeItem === 'admissions',
+  )
   const [inventoryMenuOpen, setInventoryMenuOpen] = useState(false)
   const admin = session.staff.roleKey === 'admin'
 
@@ -178,7 +180,12 @@ export default function MisLayout({
                 label="Residents"
                 nested
               />
-              <DisabledSidebarLink label="Admissions" nested />
+              <SidebarLink
+                active={activeItem === 'admissions'}
+                href="/mis/admissions"
+                label="Admissions"
+                nested
+              />
               <DisabledSidebarLink label="Case Records" nested />
               <DisabledSidebarLink label="Health Records" nested />
             </div>
@@ -289,6 +296,15 @@ export default function MisLayout({
             href="/mis/residents"
           >
             Residents
+          </a>
+          <a
+            aria-current={activeItem === 'admissions' ? 'page' : undefined}
+            className={`shrink-0 rounded px-3 py-2 text-xs font-semibold ${
+              activeItem === 'admissions' ? 'bg-[#e31313]' : 'hover:bg-white/10'
+            }`}
+            href="/mis/admissions"
+          >
+            Admissions
           </a>
           {admin && (
             <a
