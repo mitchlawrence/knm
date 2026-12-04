@@ -13,6 +13,9 @@ import staffAdminRouter from './routes/staff-admin.js'
 import residentWorkflowsRouter from './routes/resident-workflows.js'
 import residentIdentificationRouter from './routes/resident-identification.js'
 import residentDocumentsRouter from './routes/resident-documents.js'
+import maintenanceRouter from './routes/maintenance.js'
+import inventoryRouter from './routes/inventory.js'
+import assetsRouter from './routes/assets.js'
 
 const configuredOrigins = process.env.FRONTEND_ORIGINS
 
@@ -74,6 +77,9 @@ app.use('/api/admin/staff', staffAdminRouter)
 app.use('/api/mis', residentIdentificationRouter)
 app.use('/api/mis', residentDocumentsRouter)
 app.use('/api/mis', residentWorkflowsRouter)
+app.use('/api/mis/maintenance', maintenanceRouter)
+app.use('/api/mis/inventory', inventoryRouter)
+app.use('/api/mis/assets', assetsRouter)
 app.use('/api/mis/residents', residentsRouter)
 app.use('/api/mis/admissions', admissionsRouter)
 app.use('/api', (_request, response) => {

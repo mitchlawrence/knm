@@ -25,6 +25,9 @@ type ActiveItem =
   | 'case-records'
   | 'health-records'
   | 'rooms'
+  | 'maintenance'
+  | 'supply-inventory'
+  | 'asset-management'
   | 'staff'
 
 interface MisLayoutProps {
@@ -140,11 +143,15 @@ export default function MisLayout({
   const [residentMenuOpen, setResidentMenuOpen] = useState(
     ['overview', 'residents', 'admissions', 'case-records', 'health-records'].includes(activeItem),
   )
-  const [inventoryMenuOpen, setInventoryMenuOpen] = useState(false)
+  const [inventoryMenuOpen, setInventoryMenuOpen] = useState(
+    ['supply-inventory', 'asset-management'].includes(activeItem),
+  )
   const admin = session.staff.roleKey === 'admin'
   const canManageResidents = admin || session.staff.roleKey === 'social_worker'
   const canManageCases = admin || session.staff.roleKey === 'social_worker'
   const canViewHealthRecords = admin || session.staff.roleKey === 'nurse'
+  const canViewSupplyInventory = admin || session.staff.roleKey === 'finance'
+  const canViewAssets = canViewSupplyInventory || session.staff.roleKey === 'maintenance'
 
   return (
     <div className="flex min-h-screen bg-[#fff4f3] text-ink">
@@ -235,7 +242,12 @@ export default function MisLayout({
             ) : (
               <DisabledSidebarLink icon={BedDouble} label="Room Management" />
             )}
-            <DisabledSidebarLink icon={Wrench} label="Maintenance" />
+            <SidebarLink
+              active={activeItem === 'maintenance'}
+              href="/mis/maintenance"
+              icon={Wrench}
+              label="Maintenance"
+            />
           </div>
           <SectionToggle
             expanded={inventoryMenuOpen}
@@ -245,8 +257,22 @@ export default function MisLayout({
           />
           {inventoryMenuOpen && (
             <div className="mt-1 grid gap-0.5">
-              <DisabledSidebarLink label="Supply Inventory" nested />
-              <DisabledSidebarLink label="Asset Management" nested />
+              {canViewSupplyInventory && (
+                <SidebarLink
+                  active={activeItem === 'supply-inventory'}
+                  href="/mis/inventory"
+                  label="Supply Inventory"
+                  nested
+                />
+              )}
+              {canViewAssets && (
+                <SidebarLink
+                  active={activeItem === 'asset-management'}
+                  href="/mis/assets"
+                  label="Asset Management"
+                  nested
+                />
+              )}
             </div>
           )}
           <DisabledSidebarLink icon={HandCoins} label="Donations & Income" />
@@ -382,6 +408,37 @@ export default function MisLayout({
               href="/mis/health"
             >
               Health
+            </a>
+          )}
+          <a
+            aria-current={activeItem === 'maintenance' ? 'page' : undefined}
+            className={`shrink-0 rounded px-3 py-2 text-xs font-semibold ${
+              activeItem === 'maintenance' ? 'bg-[#e31313]' : 'hover:bg-white/10'
+            }`}
+            href="/mis/maintenance"
+          >
+            Maintenance
+          </a>
+          {canViewSupplyInventory && (
+            <a
+              aria-current={activeItem === 'supply-inventory' ? 'page' : undefined}
+              className={`shrink-0 rounded px-3 py-2 text-xs font-semibold ${
+                activeItem === 'supply-inventory' ? 'bg-[#e31313]' : 'hover:bg-white/10'
+              }`}
+              href="/mis/inventory"
+            >
+              Supplies
+            </a>
+          )}
+          {canViewAssets && (
+            <a
+              aria-current={activeItem === 'asset-management' ? 'page' : undefined}
+              className={`shrink-0 rounded px-3 py-2 text-xs font-semibold ${
+                activeItem === 'asset-management' ? 'bg-[#e31313]' : 'hover:bg-white/10'
+              }`}
+              href="/mis/assets"
+            >
+              Assets
             </a>
           )}
           {admin && (

@@ -16,6 +16,13 @@ import HealthRecordsPage from './features/residents/pages/health-records-page'
 const ResidentIdentificationPage = lazy(
   () => import('./features/residents/pages/resident-identification-page'),
 )
+const MaintenancePage = lazy(() => import('./features/maintenance/pages/maintenance-page'))
+const SupplyInventoryPage = lazy(() => import('./features/inventory/pages/supply-inventory-page'))
+const AssetManagementPage = lazy(() => import('./features/inventory/pages/asset-management-page'))
+
+function PageLoading({ label }: { label: string }) {
+  return <main className="grid min-h-screen place-items-center bg-rose-50 text-sm text-wine-900">Loading {label}</main>
+}
 
 export default function App() {
   const path = window.location.pathname
@@ -54,6 +61,18 @@ export default function App() {
 
   if (path === '/mis/health') {
     return <HealthRecordsPage />
+  }
+
+  if (path.startsWith('/mis/maintenance')) {
+    return <Suspense fallback={<PageLoading label="maintenance" />}><MaintenancePage /></Suspense>
+  }
+
+  if (path.startsWith('/mis/inventory')) {
+    return <Suspense fallback={<PageLoading label="supply inventory" />}><SupplyInventoryPage /></Suspense>
+  }
+
+  if (path.startsWith('/mis/assets')) {
+    return <Suspense fallback={<PageLoading label="asset management" />}><AssetManagementPage /></Suspense>
   }
 
   if (path === '/mis/rooms' || /^\/mis\/rooms\/[^/]+$/.test(path)) {
