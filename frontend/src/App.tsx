@@ -4,6 +4,7 @@ import ProtectedWorkspacePage from './features/auth/pages/protected-workspace-pa
 import ForgotPasswordPage from './features/auth/pages/forgot-password-page'
 import ResetPasswordPage from './features/auth/pages/reset-password-page'
 import StaffManagementPage from './features/admin/pages/staff-management-page'
+import ResidentManagementPage from './features/residents/pages/resident-management-page'
 
 export default function App() {
   const path = window.location.pathname
@@ -18,6 +19,10 @@ export default function App() {
 
   if (path === '/mis/staff') {
     return <StaffManagementPage />
+  }
+
+  if (path === '/mis/residents') {
+    return <ResidentManagementPage />
   }
 
   if (path === '/mis/login') {

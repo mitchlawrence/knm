@@ -1,6 +1,5 @@
-import { ArrowLeft, LoaderCircle, LogOut, Mail, Pencil, Plus, ShieldCheck, UserRound } from 'lucide-react'
+import { ArrowLeft, LoaderCircle, Mail, Pencil, Plus, ShieldCheck, UserRound } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
-import logo from '../../../assets/logo.png'
 import {
   createStaffAccount,
   listStaffAccounts,
@@ -12,6 +11,7 @@ import {
   type StaffRoleKey,
 } from '../api'
 import { restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
+import MisLayout from '../../mis/components/mis-layout'
 
 const staffRoles: Array<{ key: StaffRoleKey; label: string }> = [
   { key: 'admin', label: 'Administrator' },
@@ -277,57 +277,42 @@ export default function StaffManagementPage() {
     )
   }
 
+  if (!session) {
+    return (
+      <main className="grid min-h-screen place-items-center bg-rose-50 px-4">
+        <p className="text-sm text-red-800" role="alert">
+          The administrator session could not be restored. Please sign in again.
+        </p>
+      </main>
+    )
+  }
+
   const activeAdminCount = staff.filter(
     (account) => account.status === 'active' && account.roleKey === 'admin',
   ).length
 
   return (
-    <main className="min-h-screen bg-rose-50 px-4 py-6 sm:px-8 sm:py-10">
-      <div className="mx-auto max-w-7xl overflow-hidden rounded-[2rem] border border-rose-200/80 bg-white shadow-xl shadow-wine-900/10">
-        <header className="flex flex-wrap items-center justify-between gap-5 border-b border-rose-100 px-6 py-5 sm:px-10">
-          <a aria-label="Return to Kanlungan ni Maria website" className="w-fit" href="/">
-            <img alt="Kanlungan ni Maria" className="h-14 w-auto object-contain" src={logo} />
-          </a>
-          <div className="flex items-center gap-4">
-            <div className="hidden text-right sm:block">
-              <p className="font-semibold text-ink">{session?.staff.fullName}</p>
-              <p className="mt-1 text-sm text-stone-500">Administrator</p>
-            </div>
-            <button
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-wine-900 px-4 text-sm font-semibold text-wine-900 transition hover:bg-rose-50"
-              onClick={handleSignOut}
-              type="button"
-            >
-              <LogOut aria-hidden="true" size={17} />
-              Sign out
-            </button>
-          </div>
-        </header>
-
-        <section className="px-6 py-9 sm:px-10 sm:py-12">
-          <a
-            className="inline-flex items-center gap-2 text-sm font-semibold text-wine-900 underline-offset-4 hover:underline"
-            href="/mis"
-          >
-            <ArrowLeft aria-hidden="true" size={16} />
-            Back to MIS
-          </a>
-
-          <div className="mt-6 flex flex-wrap items-end justify-between gap-5">
+    <>
+      <MisLayout
+        activeItem="staff"
+        breadcrumbs={['System Operations', 'System Users']}
+        onSignOut={() => void handleSignOut()}
+        session={session}
+      >
+        <section className="space-y-5">
+          <div className="flex flex-wrap items-end justify-between gap-5">
             <div>
-              <p className="text-sm font-semibold uppercase tracking-[0.16em] text-wine-800">
-                Administrator tools
+              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#9b1850]">
+                System operations
               </p>
-              <h1 className="mt-2 font-display text-4xl text-wine-950 sm:text-5xl">
-                Staff accounts
-              </h1>
-              <p className="mt-3 max-w-2xl text-sm leading-6 text-stone-600">
+              <h1 className="mt-1 text-2xl font-bold text-ink">System Users</h1>
+              <p className="mt-1 max-w-2xl text-sm leading-6 text-stone-600">
                 Create accounts, assign system roles, and manage active status. New staff receive a
                 one-time password setup link by email.
               </p>
             </div>
             <button
-              className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-wine-900 px-5 font-semibold text-white transition hover:bg-wine-950"
+              className="inline-flex min-h-10 items-center gap-2 rounded-md bg-[#78002f] px-4 text-sm font-semibold text-white transition hover:bg-[#5e0025]"
               onClick={() => {
                 setDialogError('')
                 setFormTarget(null)
@@ -358,8 +343,8 @@ export default function StaffManagementPage() {
             </p>
           )}
 
-          <div className="mt-8 overflow-hidden rounded-2xl border border-rose-200">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rose-100 bg-rose-50/70 px-5 py-4">
+          <div className="overflow-hidden rounded-lg border border-[#f1dddd] bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#f1dddd] bg-[#fff9f9] px-4 py-3">
               <div>
                 <h2 className="font-semibold text-wine-950">System users</h2>
                 <p className="mt-1 text-sm text-stone-600">
@@ -505,7 +490,7 @@ export default function StaffManagementPage() {
             )}
           </div>
         </section>
-      </div>
+      </MisLayout>
 
       {formTarget !== undefined && (
         <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-wine-950/50 p-4">
@@ -685,6 +670,6 @@ export default function StaffManagementPage() {
           </section>
         </div>
       )}
-    </main>
+    </>
   )
 }

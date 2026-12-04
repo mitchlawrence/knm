@@ -7,6 +7,7 @@ import {
   type AccessContext,
   type AuthSession,
 } from '../api'
+import MisLayout from '../../mis/components/mis-layout'
 
 interface ProtectedWorkspacePageProps {
   context: AccessContext
@@ -28,6 +29,13 @@ const workspaceDetails = {
 } as const
 
 type WorkspaceState = 'checking' | 'ready' | 'error'
+
+const dashboardDateLabel = new Intl.DateTimeFormat(undefined, {
+  weekday: 'long',
+  year: 'numeric',
+  month: 'long',
+  day: 'numeric',
+}).format(new Date())
 
 export default function ProtectedWorkspacePage({ context }: ProtectedWorkspacePageProps) {
   const [workspaceState, setWorkspaceState] = useState<WorkspaceState>('checking')
@@ -139,6 +147,83 @@ export default function ProtectedWorkspacePage({ context }: ProtectedWorkspacePa
     return null
   }
 
+  if (context === 'mis') {
+    const canManageResidents =
+      session.staff.roleKey === 'admin' || session.staff.roleKey === 'social_worker'
+
+    return (
+      <MisLayout
+        activeItem="dashboard"
+        breadcrumbs={['Dashboard']}
+        onSignOut={() => void handleSignOut()}
+        session={session}
+      >
+        <div className="space-y-5">
+          <section className="flex flex-wrap items-center justify-between gap-5 rounded-lg bg-[#78002f] px-5 py-5 text-white sm:px-7">
+            <div>
+              <p className="text-xs font-semibold text-rose-100">{dashboardDateLabel}</p>
+              <h1 className="mt-1 text-xl font-bold sm:text-2xl">
+                Welcome back, {session.staff.fullName}
+              </h1>
+              <p className="mt-1 text-sm text-rose-100">
+                Your Management Information System workspace
+              </p>
+            </div>
+            <div className="rounded-md bg-white/10 px-4 py-3 text-sm">
+              <p className="text-xs text-rose-100">Signed-in role</p>
+              <p className="mt-1 font-semibold capitalize">
+                {session.staff.roleKey.replaceAll('_', ' ')}
+              </p>
+            </div>
+          </section>
+
+          {error && (
+            <p aria-live="polite" className="rounded-md bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
+              {error}
+            </p>
+          )}
+
+          <section className="grid gap-4 md:grid-cols-2">
+            {canManageResidents && (
+              <article className="rounded-lg border border-[#f1dddd] bg-white p-5">
+                <p className="text-xs font-semibold uppercase tracking-wide text-[#9b1850]">
+                  Business operations
+                </p>
+                <h2 className="mt-2 text-lg font-bold text-ink">Resident management</h2>
+                <p className="mt-2 text-sm leading-6 text-stone-600">
+                  Search the resident directory and maintain basic resident profiles.
+                </p>
+                <a
+                  className="mt-4 inline-flex min-h-9 items-center rounded-md bg-[#e31313] px-3 text-sm font-semibold text-white hover:bg-[#c70e0e]"
+                  href="/mis/residents"
+                >
+                  Open residents
+                </a>
+              </article>
+            )}
+            {session.staff.roleKey === 'admin' && (
+              <article className="rounded-lg border border-[#f1dddd] bg-white p-5">
+                <p className="text-xs font-semibold uppercase tracking-wide text-[#9b1850]">
+                  System operations
+                </p>
+                <h2 className="mt-2 text-lg font-bold text-ink">System users</h2>
+                <p className="mt-2 text-sm leading-6 text-stone-600">
+                  Manage staff accounts and their assigned system roles.
+                </p>
+                <a
+                  className="mt-4 inline-flex min-h-9 items-center rounded-md border border-[#dfcccc] px-3 text-sm font-semibold text-wine-900 hover:bg-rose-50"
+                  href="/mis/staff"
+                >
+                  Manage staff accounts
+                </a>
+              </article>
+            )}
+          </section>
+        </div>
+      </MisLayout>
+    )
+  }
+
   return (
     <main className="min-h-screen bg-rose-50 px-4 py-6 sm:px-8 sm:py-10">
       <div className="mx-auto max-w-6xl overflow-hidden rounded-[2rem] border border-rose-200/80 bg-white shadow-xl shadow-wine-900/10">
@@ -187,13 +272,10 @@ export default function ProtectedWorkspacePage({ context }: ProtectedWorkspacePa
               <span className="grid size-12 place-items-center rounded-2xl bg-white/10 text-rose-100">
                 <ShieldCheck aria-hidden="true" size={24} />
               </span>
-              <h2 className="mt-6 font-display text-2xl">
-                {context === 'mis' ? 'Welcome to your workspace' : 'Outdoor access is verified'}
-              </h2>
+              <h2 className="mt-6 font-display text-2xl">Outdoor access is verified</h2>
               <p className="mt-3 max-w-xl text-sm leading-6 text-white/80">
-                {context === 'mis'
-                  ? `Signed in as ${session.staff.fullName}. Available operations will follow your assigned staff role.`
-                  : 'Only caregiver accounts can use this portal. Resident identification and in/out logging will be available here.'}
+                Only caregiver accounts can use this portal. Resident identification and in/out
+                logging will be available here.
               </p>
             </article>
 
@@ -209,14 +291,6 @@ export default function ProtectedWorkspacePage({ context }: ProtectedWorkspacePa
                 <p aria-live="polite" className="mt-4 text-sm text-red-700" role="alert">
                   {error}
                 </p>
-              )}
-              {context === 'mis' && session.staff.roleKey === 'admin' && (
-                <a
-                  className="mt-5 inline-flex min-h-10 items-center justify-center rounded-xl bg-wine-900 px-4 text-sm font-semibold text-white transition hover:bg-wine-950"
-                  href="/mis/staff"
-                >
-                  Manage staff accounts
-                </a>
               )}
             </aside>
           </div>
