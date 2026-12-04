@@ -1,7 +1,7 @@
-import { Resend } from 'resend'
 import { Router } from 'express'
 import rateLimit from 'express-rate-limit'
 import { z } from 'zod'
+import { createEmailService } from '../email/mailer.js'
 
 const contactMessageSchema = z
   .object({
@@ -40,21 +40,27 @@ contactRouter.post('/', contactRateLimit, async (request, response) => {
     return
   }
 
-  const apiKey = process.env.RESEND_API_KEY
-  const recipient = process.env.CONTACT_EMAIL
-  const sender = process.env.MAIL_FROM
+  const recipient = process.env.CONTACT_EMAIL?.trim()
 
-  if (!apiKey || !recipient || !sender) {
+  if (!recipient || !z.string().email().safeParse(recipient).success) {
+    response.status(503).json({ error: 'Contact email delivery is not configured.' })
+    return
+  }
+
+  let emailService: ReturnType<typeof createEmailService>
+
+  try {
+    emailService = createEmailService()
+  } catch (error) {
+    console.error('Contact email settings are incomplete.', error)
     response.status(503).json({ error: 'Contact email delivery is not configured.' })
     return
   }
 
   const message = parsed.data
-  const resend = new Resend(apiKey)
 
   try {
-    const { error } = await resend.emails.send({
-      from: sender,
+    await emailService.send({
       to: recipient,
       replyTo: message.email,
       subject: `Website inquiry: ${topicLabels[message.topic]}`,
@@ -67,12 +73,6 @@ contactRouter.post('/', contactRateLimit, async (request, response) => {
         message.message,
       ].join('\n'),
     })
-
-    if (error) {
-      console.error('Contact email delivery failed', error)
-      response.status(502).json({ error: 'The message could not be delivered.' })
-      return
-    }
   } catch (error) {
     console.error('Contact email delivery failed', error)
     response.status(502).json({ error: 'The message could not be delivered.' })

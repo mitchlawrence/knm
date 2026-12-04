@@ -1,9 +1,19 @@
 import LandingPage from './features/public/pages/landing-page'
 import SignInPage from './features/auth/pages/sign-in-page'
 import ProtectedWorkspacePage from './features/auth/pages/protected-workspace-page'
+import ForgotPasswordPage from './features/auth/pages/forgot-password-page'
+import ResetPasswordPage from './features/auth/pages/reset-password-page'
 
 export default function App() {
   const path = window.location.pathname
+
+  if (path === '/forgot-password') {
+    return <ForgotPasswordPage />
+  }
+
+  if (path === '/reset-password') {
+    return <ResetPasswordPage />
+  }
 
   if (path === '/mis/login') {
     return <SignInPage context="mis" />

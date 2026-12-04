@@ -6,6 +6,7 @@ import helmet from 'helmet'
 import { assertTokenSecretsConfigured } from './auth/tokens.js'
 import authRouter from './routes/auth.ts'
 import contactRouter from './routes/contact.js'
+import passwordResetRouter from './routes/password-reset.ts'
 
 const configuredOrigins = process.env.FRONTEND_ORIGINS
 
@@ -61,6 +62,7 @@ app.use('/api/auth', (request, response, next) => {
 })
 
 app.use('/api/auth', authRouter)
+app.use('/api/auth/password-reset', passwordResetRouter)
 app.use('/api/contact', contactRouter)
 app.use('/api', (_request, response) => {
   response.status(404).json({ error: 'API route not found.' })

@@ -18,6 +18,10 @@ export interface AuthResponse {
   session: AuthSession
 }
 
+export interface PasswordResetResponse {
+  message: string
+}
+
 const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '')
 let refreshPromise: Promise<AuthSession | null> | null = null
 
@@ -68,6 +72,42 @@ export async function signOut() {
   }
 
   useAuthStore.getState().clearAuthentication()
+}
+
+export async function requestPasswordReset(email: string) {
+  const response = await fetch(authApiUrl('/password-reset/request'), {
+    method: 'POST',
+    credentials: 'omit',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  })
+  const result = (await response.json()) as PasswordResetResponse & { error?: string }
+
+  if (!response.ok) {
+    throw new Error(result.error ?? 'We could not request a password reset. Please try again.')
+  }
+
+  return result.message
+}
+
+export async function confirmPasswordReset(
+  token: string,
+  password: string,
+  passwordConfirmation: string,
+) {
+  const response = await fetch(authApiUrl('/password-reset/confirm'), {
+    method: 'POST',
+    credentials: 'omit',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, password, passwordConfirmation }),
+  })
+  const result = (await response.json()) as PasswordResetResponse & { error?: string }
+
+  if (!response.ok) {
+    throw new Error(result.error ?? 'We could not update your password. Please try again.')
+  }
+
+  return result.message
 }
 
 export async function authenticatedFetch(path: string, init: RequestInit = {}) {

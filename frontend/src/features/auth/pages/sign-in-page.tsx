@@ -197,12 +197,23 @@ export default function SignInPage({ context }: SignInPageProps) {
                 />
               </label>
 
-              <label className="grid gap-2 text-sm font-semibold text-ink">
-                Password
+              <div className="grid gap-2">
+                <div className="flex items-center justify-between gap-3">
+                  <label className="text-sm font-semibold text-ink" htmlFor="staff-password">
+                    Password
+                  </label>
+                  <a
+                    className="text-sm font-semibold text-wine-900 underline-offset-4 hover:underline"
+                    href="/forgot-password"
+                  >
+                    Forgot password?
+                  </a>
+                </div>
                 <span className="relative">
                   <input
                     autoComplete="current-password"
                     className="min-h-12 w-full rounded-xl border border-stone-300 px-4 pr-12 font-normal outline-none transition placeholder:text-stone-400 focus:border-wine-800 focus:ring-2 focus:ring-wine-800/15"
+                    id="staff-password"
                     maxLength={72}
                     name="password"
                     placeholder="Enter your password"
@@ -222,12 +233,11 @@ export default function SignInPage({ context }: SignInPageProps) {
                     )}
                   </button>
                 </span>
-              </label>
+              </div>
 
               <p className="text-sm leading-5 text-stone-600">
                 System accounts are created by an administrator. Public registration is not
-                available. Passwords must be at least 12 characters and no more than 72 UTF-8
-                bytes.
+                available.
               </p>
 
               <p aria-live="polite" className="min-h-5 text-sm text-red-700" role="alert">
