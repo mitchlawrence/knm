@@ -2,7 +2,13 @@ import { ArrowRight, Eye, EyeOff, LoaderCircle, ShieldCheck } from 'lucide-react
 import { useEffect, useState, type FormEvent } from 'react'
 import logo from '../../../assets/logo.png'
 import visitPhoto from '../../../assets/family-visit-group.jpg'
-import { authApiUrl, restoreAuthSession, type AccessContext, type AuthResponse } from '../api'
+import {
+  authApiUrl,
+  restoreAuthSession,
+  signOut,
+  type AccessContext,
+  type AuthResponse,
+} from '../api'
 import { useAuthStore } from '../store'
 
 interface SignInPageProps {
@@ -28,7 +34,6 @@ export default function SignInPage({ context }: SignInPageProps) {
   const [error, setError] = useState('')
   const session = useAuthStore((state) => state.session)
   const setAuthenticated = useAuthStore((state) => state.setAuthenticated)
-  const clearAuthentication = useAuthStore((state) => state.clearAuthentication)
   const details = contextDetails[context]
   const activeContextDetails = session ? contextDetails[session.context] : null
 
@@ -79,6 +84,7 @@ export default function SignInPage({ context }: SignInPageProps) {
       }
 
       setAuthenticated(result.accessToken, result.session)
+      window.location.replace(context === 'mis' ? '/mis' : '/outdoor')
     } catch {
       setError('The sign-in service could not be reached. Please try again.')
     } finally {
@@ -90,20 +96,13 @@ export default function SignInPage({ context }: SignInPageProps) {
     setError('')
 
     try {
-      const response = await fetch(authApiUrl('/logout'), {
-        method: 'POST',
-        credentials: 'include',
-      })
-
-      if (!response.ok) {
-        const result = (await response.json()) as { error?: string }
-        setError(result.error ?? 'We could not end your session. Please try again.')
-        return
-      }
-
-      clearAuthentication()
-    } catch {
-      setError('The sign-in service could not be reached. Please try again.')
+      await signOut()
+    } catch (signOutError) {
+      setError(
+        signOutError instanceof Error
+          ? signOutError.message
+          : 'We could not end your session. Please try again.',
+      )
     }
   }
 
@@ -168,8 +167,15 @@ export default function SignInPage({ context }: SignInPageProps) {
                   </p>
                 </div>
               </div>
+              <a
+                className="mt-5 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-wine-900 px-4 font-semibold text-white transition hover:bg-wine-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-wine-900"
+                href={session.context === 'mis' ? '/mis' : '/outdoor'}
+              >
+                Open {session.context === 'mis' ? 'MIS' : 'Outdoor'} workspace
+                <ArrowRight aria-hidden="true" size={17} />
+              </a>
               <button
-                className="mt-5 min-h-11 w-full rounded-xl border border-wine-900 px-4 font-semibold text-wine-900 transition hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-wine-900"
+                className="mt-3 min-h-11 w-full rounded-xl border border-wine-900 px-4 font-semibold text-wine-900 transition hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-wine-900"
                 onClick={handleSignOut}
                 type="button"
               >
@@ -246,12 +252,6 @@ export default function SignInPage({ context }: SignInPageProps) {
                 )}
               </button>
             </form>
-          )}
-
-          {error && session && (
-            <p aria-live="polite" className="mt-4 text-sm text-red-700" role="alert">
-              {error}
-            </p>
           )}
 
           <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-rose-100 pt-5 text-sm">

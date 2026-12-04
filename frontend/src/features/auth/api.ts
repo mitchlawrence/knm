@@ -56,6 +56,20 @@ export function restoreAuthSession() {
   return refreshPromise
 }
 
+export async function signOut() {
+  const response = await fetch(authApiUrl('/logout'), {
+    method: 'POST',
+    credentials: 'include',
+  })
+
+  if (!response.ok) {
+    const result = (await response.json()) as { error?: string }
+    throw new Error(result.error ?? 'We could not end your session. Please try again.')
+  }
+
+  useAuthStore.getState().clearAuthentication()
+}
+
 export async function authenticatedFetch(path: string, init: RequestInit = {}) {
   let accessToken = useAuthStore.getState().accessToken
 
