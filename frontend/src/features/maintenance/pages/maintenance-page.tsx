@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
+import { getStaffPermissions, restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
 import MisLayout from '../../mis/components/mis-layout'
 import MisPageLoading from '../../mis/components/mis-page-loading'
 import {
@@ -428,6 +428,7 @@ export default function MaintenancePage() {
         : 'overview'
   const [pageState, setPageState] = useState<PageState>('loading')
   const [session, setSession] = useState<AuthSession | null>(null)
+  const [permissions, setPermissions] = useState<string[]>([])
   const [reference, setReference] = useState<MaintenanceReference | null>(null)
   const [overview, setOverview] = useState<MaintenanceOverview | null>(null)
   const [tasks, setTasks] = useState<MaintenanceTask[]>([])
@@ -442,7 +443,7 @@ export default function MaintenancePage() {
   const [busy, setBusy] = useState(false)
   const [feedback, setFeedback] = useState('')
   const [loadError, setLoadError] = useState('')
-  const isManager = ['admin', 'maintenance'].includes(session?.staff.roleKey ?? '')
+  const isManager = permissions.includes('maintenance.manage')
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search), 250)
@@ -451,21 +452,30 @@ export default function MaintenancePage() {
 
   useEffect(() => {
     let active = true
-    void restoreAuthSession()
-      .then((restored) => {
+    async function initialize() {
+      try {
+        const restored = await restoreAuthSession()
         if (!active) return
         if (!restored || restored.context !== 'mis') {
           window.location.assign('/mis/login')
           return
         }
         setSession(restored)
+        const grantedPermissions = await getStaffPermissions()
+        if (!grantedPermissions.includes('maintenance.view')) {
+          setPageState('forbidden')
+          return
+        }
+        setPermissions(grantedPermissions)
         setPageState('ready')
-      })
-      .catch(() => {
+      } catch (error) {
         if (!active) return
         setPageState('error')
-        setLoadError('Your MIS session could not be restored. Sign in again to continue.')
-      })
+        setLoadError(error instanceof Error ? error.message : 'Maintenance access could not be initialized.')
+      }
+    }
+
+    void initialize()
     return () => { active = false }
   }, [])
 

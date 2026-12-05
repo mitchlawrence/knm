@@ -2,6 +2,7 @@ import { ArrowRight, LoaderCircle, LogOut, ShieldCheck } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import logo from '../../../assets/logo.png'
 import {
+  authenticatedFetch,
   restoreAuthSession,
   signOut,
   type AccessContext,
@@ -114,126 +115,157 @@ export default function ProtectedWorkspacePage({ context }: ProtectedWorkspacePa
 
     async function loadDashboardCharts() {
       try {
-        const charts: DashboardChart[] = []
-
-        if (roleKey === 'admin' || roleKey === 'social_worker') {
-          const overview = await getResidentManagementOverview()
-          const careLevelLabels: Record<string, string> = {
-            independent: 'Independent',
-            needs_assistance: 'Needs assistance',
-            wheelchair: 'Wheelchair',
-            bedridden: 'Bedridden',
-          }
-          charts.push({
-            type: 'pie',
-            title: 'Resident care levels',
-            description: 'Active residents by recorded care level.',
-            items: overview.careLevelDistribution.map((row) => ({
-              label: careLevelLabels[row.careLevel] ?? row.careLevel,
-              value: row.residentCount,
-            })),
-          })
+        const permissionResponse = await authenticatedFetch('/api/mis/permissions')
+        const permissionResult = (await permissionResponse.json()) as {
+          permissions?: string[]
+          error?: string
         }
 
-        if (roleKey === 'admin' || roleKey === 'maintenance') {
-          const overview = await getMaintenanceOverview()
-          const taskCounts = new Map<string, number>()
-          for (const task of overview.week) {
-            const dateKey = task.dueOn.slice(0, 10)
-            taskCounts.set(dateKey, (taskCounts.get(dateKey) ?? 0) + 1)
-          }
-          charts.push({
-            type: 'bar',
-            title: 'Scheduled maintenance',
-            description: 'Tasks due on each day in the upcoming schedule.',
-            items: [...taskCounts.entries()]
-              .sort(([first], [second]) => first.localeCompare(second))
-              .map(([dateKey, value]) => ({
-                label: new Date(`${dateKey}T00:00:00`).toLocaleDateString(undefined, {
-                  weekday: 'short',
-                  month: 'short',
-                  day: 'numeric',
-                }),
-                value,
+        if (!permissionResponse.ok) {
+          throw new Error(permissionResult.error ?? 'Dashboard permissions could not be loaded.')
+        }
+
+        const permissions = permissionResult.permissions ?? []
+        const chartRequests: Array<Promise<DashboardChart>> = []
+
+        if (permissions.includes('residents.view')) {
+          chartRequests.push(
+            getResidentManagementOverview().then((overview) => {
+              const careLevelLabels: Record<string, string> = {
+                independent: 'Independent',
+                needs_assistance: 'Needs assistance',
+                wheelchair: 'Wheelchair',
+                bedridden: 'Bedridden',
+              }
+              return {
+                type: 'pie',
+                title: 'Resident care levels',
+                description: 'Active residents by recorded care level.',
+                items: overview.careLevelDistribution.map((row) => ({
+                  label: careLevelLabels[row.careLevel] ?? row.careLevel,
+                  value: row.residentCount,
+                })),
+              }
+            }),
+          )
+        }
+
+        if (permissions.includes('maintenance.view')) {
+          chartRequests.push(
+            getMaintenanceOverview().then((overview) => {
+              const taskCounts = new Map<string, number>()
+              for (const task of overview.week) {
+                const dateKey = task.dueOn.slice(0, 10)
+                taskCounts.set(dateKey, (taskCounts.get(dateKey) ?? 0) + 1)
+              }
+              return {
+                type: 'bar',
+                title: 'Scheduled maintenance',
+                description: 'Tasks due on each day in the upcoming schedule.',
+                items: [...taskCounts.entries()]
+                  .sort(([first], [second]) => first.localeCompare(second))
+                  .map(([dateKey, value]) => ({
+                    label: new Date(`${dateKey}T00:00:00`).toLocaleDateString(undefined, {
+                      weekday: 'short',
+                      month: 'short',
+                      day: 'numeric',
+                    }),
+                    value,
+                  })),
+              }
+            }),
+          )
+        }
+
+        if (permissions.includes('inventory.view')) {
+          chartRequests.push(
+            getInventoryDashboard().then((inventory) => ({
+              type: 'donut',
+              title: 'Supplies by category',
+              description: 'Active supply records, kept separate by category.',
+              items: inventory.categories.map((category) => ({
+                label: category.category,
+                value: category.itemCount,
               })),
-          })
-        }
-
-        if (roleKey === 'admin' || roleKey === 'cook') {
-          const inventory = await getInventoryDashboard()
-          charts.push({
-            type: 'donut',
-            title: 'Supplies by category',
-            description: 'Active supply records, kept separate by category.',
-            items: inventory.categories.map((category) => ({
-              label: category.category,
-              value: category.itemCount,
             })),
-          })
+          )
         }
 
-        if (roleKey === 'admin' || roleKey === 'finance') {
-          const summary = await getDonationSummary()
-          charts.push({
-            type: 'line',
-            title: 'Monthly donations and income',
-            description: 'Combined recorded value for the six months in the financial summary.',
-            items: summary.monthly.map((month) => ({
-              label: month.month,
-              value: Number(month.donationsPhp) + Number(month.otherIncomePhp),
+        if (permissions.includes('donations.view')) {
+          chartRequests.push(
+            getDonationSummary().then((summary) => ({
+              type: 'line',
+              title: 'Monthly donations and income',
+              description: 'Combined recorded value for the six months in the financial summary.',
+              items: summary.monthly.map((month) => ({
+                label: month.month,
+                value: Number(month.donationsPhp) + Number(month.otherIncomePhp),
+              })),
+              valueFormatter: (value: number) =>
+                new Intl.NumberFormat(undefined, {
+                  style: 'currency',
+                  currency: 'PHP',
+                  maximumFractionDigits: 0,
+                }).format(value),
             })),
-            valueFormatter: (value) =>
-              new Intl.NumberFormat(undefined, {
-                style: 'currency',
-                currency: 'PHP',
-                maximumFractionDigits: 0,
-              }).format(value),
-          })
+          )
         }
 
-        if (roleKey === 'admin' || roleKey === 'caregiver') {
+        if (permissions.includes('outdoor.view')) {
           const to = new Date()
           const from = new Date(to)
           from.setDate(from.getDate() - 29)
-          const performance = await getOutdoorPerformance({
-            from: dateInputValue(from),
-            to: dateInputValue(to),
-          })
-          charts.push({
-            type: 'pie',
-            title: 'Outdoor identification methods',
-            description: 'Recorded attempts by identification method.',
-            items: performance.methods.map((row) => ({
-              label:
-                row.method === 'face'
-                  ? 'Facial recognition'
-                  : row.method === 'qr'
-                    ? 'QR code'
-                    : 'Manual search',
-              value: Number(row.attempts),
-              color: row.method === 'face' ? '#78002f' : row.method === 'qr' ? '#2563eb' : '#78716c',
+          chartRequests.push(
+            getOutdoorPerformance({
+              from: dateInputValue(from),
+              to: dateInputValue(to),
+            }).then((performance) => ({
+              type: 'pie',
+              title: 'Outdoor identification methods',
+              description: 'Recorded attempts by identification method.',
+              items: performance.methods.map((row) => ({
+                label:
+                  row.method === 'face'
+                    ? 'Facial recognition'
+                    : row.method === 'qr'
+                      ? 'QR code'
+                      : 'Manual search',
+                value: Number(row.attempts),
+                color: row.method === 'face' ? '#78002f' : row.method === 'qr' ? '#2563eb' : '#78716c',
+              })),
             })),
-          })
+          )
         }
 
-        if (roleKey === 'nurse') {
-          const health = await getHealthRecords()
-          charts.push({
-            type: 'donut',
-            title: 'Health follow-up overview',
-            description: 'Current nursing workload indicators.',
-            items: [
-              { label: 'Active residents', value: health.stats.activeResidents },
-              { label: 'Assessments due', value: health.stats.assessmentsDue, color: '#b91c1c' },
-              { label: 'Active prescriptions', value: health.stats.activePrescriptions, color: '#2563eb' },
-              { label: 'Residents with recorded allergies', value: health.stats.residentsWithAllergies, color: '#a16207' },
-            ],
-          })
+        if (permissions.includes('health.view')) {
+          chartRequests.push(
+            getHealthRecords().then((health) => ({
+              type: 'donut',
+              title: 'Health follow-up overview',
+              description: 'Current resident health follow-up indicators.',
+              items: [
+                { label: 'Active residents', value: health.stats.activeResidents },
+                { label: 'Assessments due', value: health.stats.assessmentsDue, color: '#b91c1c' },
+                { label: 'Active prescriptions', value: health.stats.activePrescriptions, color: '#2563eb' },
+                { label: 'Residents with recorded allergies', value: health.stats.residentsWithAllergies, color: '#a16207' },
+              ],
+            })),
+          )
         }
+
+        const chartResults = await Promise.allSettled(chartRequests)
+        const charts = chartResults.flatMap((result) =>
+          result.status === 'fulfilled' ? [result.value] : [],
+        )
+        const failedCharts = chartResults.filter((result) => result.status === 'rejected')
 
         if (active) {
           setDashboardCharts(charts)
-          setDashboardError('')
+          setDashboardError(
+            failedCharts.length > 0
+              ? 'Some dashboard summaries could not be loaded. Open the corresponding module to retry.'
+              : '',
+          )
         }
       } catch (loadError) {
         if (active) {
@@ -319,9 +351,6 @@ export default function ProtectedWorkspacePage({ context }: ProtectedWorkspacePa
   }
 
   if (context === 'mis') {
-    const canManageResidents =
-      session.staff.roleKey === 'admin' || session.staff.roleKey === 'social_worker'
-
     return (
       <MisLayout
         activeItem="dashboard"
@@ -380,42 +409,6 @@ export default function ProtectedWorkspacePage({ context }: ProtectedWorkspacePa
             </section>
           ) : null}
 
-          <section className="grid gap-4 md:grid-cols-2">
-            {canManageResidents && (
-              <article className="rounded-lg border border-[#f1dddd] bg-white p-5">
-                <p className="text-xs font-semibold uppercase tracking-wide text-[#9b1850]">
-                  Business operations
-                </p>
-                <h2 className="mt-2 text-lg font-bold text-ink">Resident management</h2>
-                <p className="mt-2 text-sm leading-6 text-stone-600">
-                  Review resident care, room occupancy, admissions, case files, and health records.
-                </p>
-                <a
-                  className="mt-4 inline-flex min-h-9 items-center rounded-md bg-[#e31313] px-3 text-sm font-semibold text-white hover:bg-[#c70e0e]"
-                  href="/mis/residents"
-                >
-                  Open resident management
-                </a>
-              </article>
-            )}
-            {session.staff.roleKey === 'admin' && (
-              <article className="rounded-lg border border-[#f1dddd] bg-white p-5">
-                <p className="text-xs font-semibold uppercase tracking-wide text-[#9b1850]">
-                  System operations
-                </p>
-                <h2 className="mt-2 text-lg font-bold text-ink">System users</h2>
-                <p className="mt-2 text-sm leading-6 text-stone-600">
-                  Manage staff accounts and their assigned system roles.
-                </p>
-                <a
-                  className="mt-4 inline-flex min-h-9 items-center rounded-md border border-[#dfcccc] px-3 text-sm font-semibold text-wine-900 hover:bg-rose-50"
-                  href="/mis/staff"
-                >
-                  Manage staff accounts
-                </a>
-              </article>
-            )}
-          </section>
         </div>
       </MisLayout>
     )

@@ -10,7 +10,7 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
+import { getStaffPermissions, restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
 import MisLayout from '../../mis/components/mis-layout'
 import MisPageLoading from '../../mis/components/mis-page-loading'
 import { DonutChart } from '../../mis/components/data-visualizations'
@@ -587,6 +587,7 @@ export default function SupplyInventoryPage() {
   const categoryFilter = new URLSearchParams(window.location.search).get('category') ?? ''
   const [pageState, setPageState] = useState<PageState>('loading')
   const [session, setSession] = useState<AuthSession | null>(null)
+  const [permissions, setPermissions] = useState<string[]>([])
   const [reference, setReference] = useState<InventoryReference | null>(null)
   const [dashboard, setDashboard] = useState<Awaited<ReturnType<typeof getInventoryDashboard>> | null>(null)
   const [items, setItems] = useState<SupplyItem[]>([])
@@ -623,11 +624,13 @@ export default function SupplyInventoryPage() {
           window.location.assign('/mis/login')
           return
         }
-        if (!['admin', 'finance'].includes(restored.staff.roleKey)) {
+        setSession(restored)
+        const grantedPermissions = await getStaffPermissions()
+        if (!grantedPermissions.includes('inventory.view')) {
           setPageState('forbidden')
           return
         }
-        setSession(restored)
+        setPermissions(grantedPermissions)
         const refs = await getInventoryReference()
         if (active) setReference(refs)
       } catch (error) {
@@ -728,13 +731,15 @@ export default function SupplyInventoryPage() {
 
   const activeItems = useMemo(() => items.filter((item) => item.status === 'active'), [items])
   const currentLabel = pageLinks.find((link) => link.view === view)?.label ?? 'Overview'
+  const canManageInventory = permissions.includes('inventory.manage')
+  const canRecordConsumption = permissions.includes('inventory.consume')
 
   if (pageState === 'loading') {
     return <MisPageLoading activeItem="supply-inventory" breadcrumbs={['Business Operations', 'Inventory Management']} label="Loading supply inventory" onSignOut={() => void signOutFromInventory()} session={session} />
   }
 
   if (pageState === 'forbidden') {
-    return <MisLayout activeItem="supply-inventory" breadcrumbs={['Business Operations', 'Inventory Management']} onSignOut={() => void signOutFromInventory()} session={session!}><section className="rounded-xl border border-rose-100 bg-white p-8"><h1 className="text-xl font-bold">Access restricted</h1><p className="mt-2 text-sm text-stone-600">Supply inventory is available to administrators and finance staff.</p></section></MisLayout>
+    return <MisLayout activeItem="supply-inventory" breadcrumbs={['Business Operations', 'Inventory Management']} onSignOut={() => void signOutFromInventory()} session={session!}><section className="rounded-xl border border-rose-100 bg-white p-8"><h1 className="text-xl font-bold">Access restricted</h1><p className="mt-2 text-sm text-stone-600">Your assigned permissions do not include supply inventory access.</p></section></MisLayout>
   }
 
   if (pageState === 'error') {
@@ -804,8 +809,8 @@ export default function SupplyInventoryPage() {
             <div className="flex flex-wrap items-center gap-2 border-b border-rose-100 p-3">
               <label className="relative min-w-48 flex-1 sm:max-w-72"><Search className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" size={15} /><input aria-label="Search supplies" className={`${inputClass()} w-full pl-9`} onChange={(event) => setSearch(event.target.value)} placeholder="Search supply or item code" value={search} /></label>
               <select aria-label="Supply category" className={inputClass()} onChange={(event) => window.location.assign(event.target.value ? `/mis/inventory/items?category=${encodeURIComponent(event.target.value)}` : '/mis/inventory/items')} value={categoryFilter}><option value="">All categories</option>{supplyCategories.map((category) => <option key={category.categoryKey} value={category.categoryKey}>{category.displayName}</option>)}</select>
-              <label className="flex min-h-10 items-center gap-2 px-2 text-xs font-medium text-stone-600"><input checked={includeInactive} onChange={(event) => setIncludeInactive(event.target.checked)} type="checkbox" /> Include inactive</label>
-              <button className="inline-flex min-h-10 items-center gap-2 rounded-md bg-wine-900 px-3 text-sm font-semibold text-white" onClick={() => setItemDialog(null)} type="button"><Plus size={15} /> New item</button>
+              {canManageInventory && <label className="flex min-h-10 items-center gap-2 px-2 text-xs font-medium text-stone-600"><input checked={includeInactive} onChange={(event) => setIncludeInactive(event.target.checked)} type="checkbox" /> Include inactive</label>}
+              {canManageInventory && <button className="inline-flex min-h-10 items-center gap-2 rounded-md bg-wine-900 px-3 text-sm font-semibold text-white" onClick={() => setItemDialog(null)} type="button"><Plus size={15} /> New item</button>}
             </div>
             <div className="flex gap-2 overflow-x-auto border-b border-rose-100 px-3 py-2">
               <a className={`shrink-0 rounded px-3 py-1.5 text-xs font-semibold ${!categoryFilter ? 'bg-rose-100 text-wine-900' : 'text-stone-600 hover:bg-rose-50'}`} href="/mis/inventory/items">All categories</a>
@@ -813,25 +818,25 @@ export default function SupplyInventoryPage() {
             </div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[900px] text-left text-xs">
-                <thead className="bg-rose-50 text-stone-600"><tr>{['Code', 'Supply', 'Category', 'On hand', 'Reorder at', 'Nearest expiry', 'Status', ''].map((header) => <th className="px-3 py-3 font-semibold" key={header}>{header}</th>)}</tr></thead>
+                <thead className="bg-rose-50 text-stone-600"><tr>{['Code', 'Supply', 'Category', 'On hand', 'Reorder at', 'Nearest expiry', 'Status', ...(canManageInventory ? [''] : [])].map((header, index) => <th className="px-3 py-3 font-semibold" key={`${header}-${index}`}>{header}</th>)}</tr></thead>
                 <tbody>
-                  {items.map((item) => <tr className="border-t border-rose-100" key={item.id}><td className="px-3 py-3 font-semibold">{item.itemCode}</td><td className="px-3 py-3"><strong className="block text-ink">{item.name}</strong><span className="text-stone-500">{item.description || '—'}</span></td><td className="px-3 py-3">{item.category}</td><td className="px-3 py-3">{item.usableOnHand} {item.unitSymbol}</td><td className="px-3 py-3">{item.reorderLevel} {item.unitSymbol}</td><td className="px-3 py-3">{dateLabel(item.nearestExpiry)}</td><td className="px-3 py-3"><StatusBadge value={item.status === 'inactive' ? item.status : item.stockState} /></td><td className="px-3 py-3"><button aria-label={`Edit ${item.name}`} className="inline-flex items-center gap-1 rounded border border-stone-300 px-2 py-1.5 font-semibold text-wine-900 hover:bg-rose-50" onClick={() => setItemDialog(item)} type="button"><Pencil size={13} /> Edit</button></td></tr>)}
-                  {items.length === 0 && <tr><td className="px-4 py-12 text-center text-stone-500" colSpan={8}>No supply items match these filters.</td></tr>}
+                  {items.map((item) => <tr className="border-t border-rose-100" key={item.id}><td className="px-3 py-3 font-semibold">{item.itemCode}</td><td className="px-3 py-3"><strong className="block text-ink">{item.name}</strong><span className="text-stone-500">{item.description || '—'}</span></td><td className="px-3 py-3">{item.category}</td><td className="px-3 py-3">{item.usableOnHand} {item.unitSymbol}</td><td className="px-3 py-3">{item.reorderLevel} {item.unitSymbol}</td><td className="px-3 py-3">{dateLabel(item.nearestExpiry)}</td><td className="px-3 py-3"><StatusBadge value={item.status === 'inactive' ? item.status : item.stockState} /></td>{canManageInventory && <td className="px-3 py-3"><button aria-label={`Edit ${item.name}`} className="inline-flex items-center gap-1 rounded border border-stone-300 px-2 py-1.5 font-semibold text-wine-900 hover:bg-rose-50" onClick={() => setItemDialog(item)} type="button"><Pencil size={13} /> Edit</button></td>}</tr>)}
+                  {items.length === 0 && <tr><td className="px-4 py-12 text-center text-stone-500" colSpan={canManageInventory ? 8 : 7}>No supply items match these filters.</td></tr>}
                 </tbody>
               </table>
             </div>
           </section>
         )}
 
-        {view === 'deliveries' && <LogTable title="Supply deliveries" actionLabel="Record delivery" onAction={() => setEntryDialog('delivery')} rows={deliveries.map((delivery) => [delivery.deliveryCode, dateLabel(delivery.receivedOn), delivery.source === 'other' ? delivery.sourceOtherDetail ?? 'Other' : delivery.source, delivery.supplierName ?? '—', `${delivery.lineCount} line(s)`, delivery.receivedBy])} headers={['Delivery', 'Received', 'Source', 'Supplier / donor', 'Items', 'Received by']} empty="No deliveries have been recorded." />}
-        {view === 'consumptions' && <LogTable title="Supply consumption forms" actionLabel="Record consumption" onAction={() => setEntryDialog('consumption')} rows={consumptions.map((record) => [record.consumptionCode, record.paperFormNumber, dateLabel(record.issuedOn), record.department === 'other' ? record.departmentOtherDetail ?? 'Other' : record.department.replaceAll('_', ' '), `${record.lineCount} line(s)`, record.requestedBy])} headers={['Record', 'Paper form', 'Issued', 'Department', 'Items', 'Requested by']} empty="No consumption forms have been recorded." />}
+        {view === 'deliveries' && <LogTable title="Supply deliveries" actionLabel={canManageInventory ? 'Record delivery' : undefined} onAction={() => setEntryDialog('delivery')} rows={deliveries.map((delivery) => [delivery.deliveryCode, dateLabel(delivery.receivedOn), delivery.source === 'other' ? delivery.sourceOtherDetail ?? 'Other' : delivery.source, delivery.supplierName ?? '—', `${delivery.lineCount} line(s)`, delivery.receivedBy])} headers={['Delivery', 'Received', 'Source', 'Supplier / donor', 'Items', 'Received by']} empty="No deliveries have been recorded." />}
+        {view === 'consumptions' && <LogTable title="Supply consumption forms" actionLabel={canRecordConsumption ? 'Record consumption' : undefined} onAction={() => setEntryDialog('consumption')} rows={consumptions.map((record) => [record.consumptionCode, record.paperFormNumber, dateLabel(record.issuedOn), record.department === 'other' ? record.departmentOtherDetail ?? 'Other' : record.department.replaceAll('_', ' '), `${record.lineCount} line(s)`, record.requestedBy])} headers={['Record', 'Paper form', 'Issued', 'Department', 'Items', 'Requested by']} empty="No consumption forms have been recorded." />}
 
         {view === 'expiry' && (
           <div className="space-y-5">
             <section className="overflow-hidden rounded-lg border border-rose-100 bg-white">
               <header className="flex flex-wrap items-center justify-between gap-3 border-b border-rose-100 px-4 py-3"><div><h2 className="font-semibold">Expiry monitoring & goods checks</h2><p className="mt-1 text-xs text-stone-500">Expired and damaged goods must be reconciled as disposed; all quantity changes are retained in the inventory ledger.</p></div><select aria-label="Expiry status filter" className={inputClass()} onChange={(event) => setExpiryView(event.target.value as typeof expiryView)} value={expiryView}><option value="needs_attention">Needs attention</option><option value="expired">Expired</option><option value="expiring_soon">Expiring soon</option><option value="valid">Within date</option><option value="all">All stock</option></select></header>
               <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-left text-xs"><thead className="bg-rose-50 text-stone-600"><tr>{['Supply', 'Category', 'Batch', 'Expires', 'Quantity', 'Last check', 'Status', ''].map((header) => <th className="px-3 py-3 font-semibold" key={header}>{header}</th>)}</tr></thead><tbody>
-                {batches.map((batch) => <tr className="border-t border-rose-100" key={batch.batchId}><td className="px-3 py-3"><strong className="block">{batch.itemName}</strong><span className="text-stone-500">{batch.itemCode}</span></td><td className="px-3 py-3">{batch.category}</td><td className="px-3 py-3">{batch.batchNumber ?? '—'}</td><td className="px-3 py-3">{dateLabel(batch.expiresOn)}</td><td className="px-3 py-3">{batch.onHand} {batch.unitSymbol}</td><td className="px-3 py-3">{batch.lastCheckedAt ? `${dateLabel(batch.lastCheckedAt)} · ${batch.lastCheckedBy ?? ''}` : 'Not checked'}</td><td className="px-3 py-3"><StatusBadge value={batch.status} /></td><td className="px-3 py-3"><button className="rounded border border-stone-300 px-2 py-1.5 font-semibold text-wine-900 hover:bg-rose-50" onClick={() => setCheckBatch(batch)} type="button">Goods check</button></td></tr>)}
+                {batches.map((batch) => <tr className="border-t border-rose-100" key={batch.batchId}><td className="px-3 py-3"><strong className="block">{batch.itemName}</strong><span className="text-stone-500">{batch.itemCode}</span></td><td className="px-3 py-3">{batch.category}</td><td className="px-3 py-3">{batch.batchNumber ?? '—'}</td><td className="px-3 py-3">{dateLabel(batch.expiresOn)}</td><td className="px-3 py-3">{batch.onHand} {batch.unitSymbol}</td><td className="px-3 py-3">{batch.lastCheckedAt ? `${dateLabel(batch.lastCheckedAt)} · ${batch.lastCheckedBy ?? ''}` : 'Not checked'}</td><td className="px-3 py-3"><StatusBadge value={batch.status} /></td>{canManageInventory && <td className="px-3 py-3"><button className="rounded border border-stone-300 px-2 py-1.5 font-semibold text-wine-900 hover:bg-rose-50" onClick={() => setCheckBatch(batch)} type="button">Goods check</button></td>}</tr>)}
                 {batches.length === 0 && <tr><td className="px-4 py-12 text-center text-stone-500" colSpan={8}>No batches match this expiry filter.</td></tr>}
               </tbody></table></div>
             </section>
@@ -847,11 +852,11 @@ export default function SupplyInventoryPage() {
 
         {view === 'catalog' && catalog && (
           <div className="grid gap-5 xl:grid-cols-2">
-            <CatalogTable title="Supply categories" rows={catalog.categories.map((category) => ({ id: category.categoryKey, name: category.displayName, detail: `${category.itemCount} active item(s) · ${category.tracksExpiry ? `expiry alert ${category.expiryAlertDays} days` : 'expiry not tracked'}`, active: category.active }))} onAdd={() => setCatalogDialog({ kind: 'category' })} onEdit={(id) => {
+            <CatalogTable canManage={canManageInventory} title="Supply categories" rows={catalog.categories.map((category) => ({ id: category.categoryKey, name: category.displayName, detail: `${category.itemCount} active item(s) · ${category.tracksExpiry ? `expiry alert ${category.expiryAlertDays} days` : 'expiry not tracked'}`, active: category.active }))} onAdd={() => setCatalogDialog({ kind: 'category' })} onEdit={(id) => {
               const category = catalog.categories.find((entry) => entry.categoryKey === id)
               if (category) setCatalogDialog({ kind: 'category', value: category })
             }} />
-            <CatalogTable title="Measurement units" rows={catalog.units.map((unit) => ({ id: unit.unitKey, name: `${unit.displayName} (${unit.symbol})`, detail: `${unit.itemCount} active item(s) · ${unit.measureType === 'other' ? unit.measureOtherDetail : unit.measureType}`, active: unit.active }))} onAdd={() => setCatalogDialog({ kind: 'unit' })} onEdit={(id) => {
+            <CatalogTable canManage={canManageInventory} title="Measurement units" rows={catalog.units.map((unit) => ({ id: unit.unitKey, name: `${unit.displayName} (${unit.symbol})`, detail: `${unit.itemCount} active item(s) · ${unit.measureType === 'other' ? unit.measureOtherDetail : unit.measureType}`, active: unit.active }))} onAdd={() => setCatalogDialog({ kind: 'unit' })} onEdit={(id) => {
               const unit = catalog.units.find((entry) => entry.unitKey === id)
               if (unit) setCatalogDialog({ kind: 'unit', value: unit })
             }} />
@@ -859,16 +864,16 @@ export default function SupplyInventoryPage() {
         )}
       </div>
 
-      {itemDialog !== undefined && reference && <ItemForm item={itemDialog} reference={reference} busy={busy} onClose={() => setItemDialog(undefined)} onSave={(input) => void saveAction(
+      {canManageInventory && itemDialog !== undefined && reference && <ItemForm item={itemDialog} reference={reference} busy={busy} onClose={() => setItemDialog(undefined)} onSave={(input) => void saveAction(
         () => itemDialog ? updateSupplyItem(itemDialog.id, input) : createSupplyItem(input),
         (result) => {
           const record = result as { item?: { itemCode: string } }
           return itemDialog ? 'The supply record was updated.' : `Supply item ${record.item?.itemCode ?? ''} was registered.`
         },
       )} />}
-      {entryDialog && reference && <StockEntryDialog kind={entryDialog} reference={reference} items={activeItems.length ? activeItems : (view === 'deliveries' || view === 'consumptions' ? items.filter((item) => item.status === 'active') : [])} session={session!} busy={busy} onClose={() => setEntryDialog(null)} onSaveDelivery={(input) => void saveAction(() => recordInventoryDelivery(input), (result) => `Delivery ${(result as { delivery?: { deliveryCode: string } }).delivery?.deliveryCode ?? ''} was recorded.`)} onSaveConsumption={(input) => void saveAction(() => recordInventoryConsumption(input), (result) => `Consumption ${(result as { consumption?: { consumptionCode: string } }).consumption?.consumptionCode ?? ''} was recorded.`)} />}
-      {checkBatch && reference && <GoodsCheckDialog batch={checkBatch} staff={reference.staff} currentStaffId={session!.staff.id} busy={busy} onClose={() => setCheckBatch(null)} onSave={(input) => void saveAction(() => recordGoodsCheck(input), () => 'The goods check and stock reconciliation were recorded.')} />}
-      {catalogDialog && <CatalogFormDialog dialog={catalogDialog} busy={busy} onClose={() => setCatalogDialog(null)} onSaveCategory={(key, input) => void saveAction(() => key ? updateSupplyCategory(key, input) : createSupplyCategory(input), () => key ? 'The category was updated.' : 'The category was added.')} onSaveUnit={(key, input) => void saveAction(() => key ? updateMeasurementUnit(key, input) : createMeasurementUnit(input), () => key ? 'The unit was updated.' : 'The unit was added.')} />}
+      {entryDialog && reference && ((entryDialog === 'delivery' && canManageInventory) || (entryDialog === 'consumption' && canRecordConsumption)) && <StockEntryDialog kind={entryDialog} reference={reference} items={activeItems.length ? activeItems : (view === 'deliveries' || view === 'consumptions' ? items.filter((item) => item.status === 'active') : [])} session={session!} busy={busy} onClose={() => setEntryDialog(null)} onSaveDelivery={(input) => void saveAction(() => recordInventoryDelivery(input), (result) => `Delivery ${(result as { delivery?: { deliveryCode: string } }).delivery?.deliveryCode ?? ''} was recorded.`)} onSaveConsumption={(input) => void saveAction(() => recordInventoryConsumption(input), (result) => `Consumption ${(result as { consumption?: { consumptionCode: string } }).consumption?.consumptionCode ?? ''} was recorded.`)} />}
+      {canManageInventory && checkBatch && reference && <GoodsCheckDialog batch={checkBatch} staff={reference.staff} currentStaffId={session!.staff.id} busy={busy} onClose={() => setCheckBatch(null)} onSave={(input) => void saveAction(() => recordGoodsCheck(input), () => 'The goods check and stock reconciliation were recorded.')} />}
+      {canManageInventory && catalogDialog && <CatalogFormDialog dialog={catalogDialog} busy={busy} onClose={() => setCatalogDialog(null)} onSaveCategory={(key, input) => void saveAction(() => key ? updateSupplyCategory(key, input) : createSupplyCategory(input), () => key ? 'The category was updated.' : 'The category was added.')} onSaveUnit={(key, input) => void saveAction(() => key ? updateMeasurementUnit(key, input) : createMeasurementUnit(input), () => key ? 'The unit was updated.' : 'The unit was added.')} />}
     </MisLayout>
   )
 }
@@ -882,7 +887,7 @@ function LogTable({
   onAction,
 }: {
   title: string
-  actionLabel: string
+  actionLabel?: string
   headers: string[]
   rows: string[][]
   empty: string
@@ -890,7 +895,7 @@ function LogTable({
 }) {
   return (
     <section className="overflow-hidden rounded-lg border border-rose-100 bg-white">
-      <header className="flex items-center justify-between border-b border-rose-100 px-4 py-3"><div><h2 className="font-semibold">{title}</h2><p className="mt-1 text-xs text-stone-500">Records are retained for audit and stock reconciliation.</p></div><button className="inline-flex min-h-9 items-center gap-2 rounded-md bg-wine-900 px-3 text-xs font-semibold text-white" onClick={onAction} type="button"><Plus size={14} /> {actionLabel}</button></header>
+      <header className="flex items-center justify-between border-b border-rose-100 px-4 py-3"><div><h2 className="font-semibold">{title}</h2><p className="mt-1 text-xs text-stone-500">Records are retained for audit and stock reconciliation.</p></div>{actionLabel && <button className="inline-flex min-h-9 items-center gap-2 rounded-md bg-wine-900 px-3 text-xs font-semibold text-white" onClick={onAction} type="button"><Plus size={14} /> {actionLabel}</button>}</header>
       <div className="overflow-x-auto"><table className="w-full min-w-[800px] text-left text-xs"><thead className="bg-rose-50 text-stone-600"><tr>{headers.map((header) => <th className="px-3 py-3 font-semibold" key={header}>{header}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr className="border-t border-rose-100" key={`${row[0]}-${index}`}>{row.map((cell, cellIndex) => <td className="px-3 py-3 capitalize" key={`${cellIndex}-${cell}`}>{cell}</td>)}</tr>)}{rows.length === 0 && <tr><td className="px-4 py-12 text-center text-stone-500" colSpan={headers.length}>{empty}</td></tr>}</tbody></table></div>
     </section>
   )
@@ -899,18 +904,20 @@ function LogTable({
 function CatalogTable({
   title,
   rows,
+  canManage,
   onAdd,
   onEdit,
 }: {
   title: string
   rows: Array<{ id: string; name: string; detail: string; active: boolean }>
+  canManage: boolean
   onAdd: () => void
   onEdit: (id: string) => void
 }) {
   return (
     <section className="overflow-hidden rounded-lg border border-rose-100 bg-white">
-      <header className="flex items-center justify-between border-b border-rose-100 px-4 py-3"><h2 className="font-semibold">{title}</h2><button className="inline-flex items-center gap-1 rounded-md bg-wine-900 px-3 py-2 text-xs font-semibold text-white" onClick={onAdd} type="button"><Plus size={14} /> Add</button></header>
-      <div className="divide-y divide-rose-100">{rows.map((row) => <div className="flex items-center justify-between gap-3 px-4 py-3" key={row.id}><div><strong className="block text-sm">{row.name}</strong><span className="text-xs text-stone-500">{row.detail}</span></div><div className="flex items-center gap-2"><StatusBadge value={row.active ? 'active' : 'inactive'} /><button aria-label={`Edit ${row.name}`} className="rounded border border-stone-300 p-2 text-wine-900 hover:bg-rose-50" onClick={() => onEdit(row.id)} type="button"><Pencil size={14} /></button></div></div>)}{rows.length === 0 && <p className="p-6 text-sm text-stone-500">No records are available.</p>}</div>
+      <header className="flex items-center justify-between border-b border-rose-100 px-4 py-3"><h2 className="font-semibold">{title}</h2>{canManage && <button className="inline-flex items-center gap-1 rounded-md bg-wine-900 px-3 py-2 text-xs font-semibold text-white" onClick={onAdd} type="button"><Plus size={14} /> Add</button>}</header>
+      <div className="divide-y divide-rose-100">{rows.map((row) => <div className="flex items-center justify-between gap-3 px-4 py-3" key={row.id}><div><strong className="block text-sm">{row.name}</strong><span className="text-xs text-stone-500">{row.detail}</span></div><div className="flex items-center gap-2"><StatusBadge value={row.active ? 'active' : 'inactive'} />{canManage && <button aria-label={`Edit ${row.name}`} className="rounded border border-stone-300 p-2 text-wine-900 hover:bg-rose-50" onClick={() => onEdit(row.id)} type="button"><Pencil size={14} /></button>}</div></div>)}{rows.length === 0 && <p className="p-6 text-sm text-stone-500">No records are available.</p>}</div>
     </section>
   )
 }

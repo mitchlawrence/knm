@@ -6,7 +6,7 @@ import {
   X,
 } from 'lucide-react'
 import { Children, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
+import { getStaffPermissions, restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
 import MisLayout from '../components/mis-layout'
 import MisPageLoading from '../components/mis-page-loading'
 import { LineChart } from '../components/data-visualizations'
@@ -90,6 +90,7 @@ const inputClass =
 
 export default function DonationsIncomePage() {
   const [session, setSession] = useState<AuthSession | null>(null)
+  const [canRecord, setCanRecord] = useState(false)
   const [view, setView] = useState<View>('overview')
   const [dialog, setDialog] = useState<Dialog>(null)
   const [pendingAction, setPendingAction] = useState<PendingAction>(null)
@@ -139,7 +140,12 @@ export default function DonationsIncomePage() {
           window.location.replace(`/${restoredSession.context}`)
           return
         }
+        const permissions = await getStaffPermissions()
+        if (!permissions.includes('donations.view')) {
+          throw new Error('Your assigned permissions do not include donations access.')
+        }
         setSession(restoredSession)
+        setCanRecord(permissions.includes('donations.manage'))
         await loadData()
       } catch (loadError) {
         if (active) {
@@ -364,7 +370,6 @@ export default function DonationsIncomePage() {
     { key: 'gift-checks', label: 'Gift checks' },
     { key: 'income', label: 'Other income' },
   ]
-  const canRecord = session.staff.roleKey === 'admin' || session.staff.roleKey === 'finance'
   return (
     <>
       <MisLayout

@@ -121,7 +121,22 @@ export default function ReportsPage() {
             <label className="grid gap-1 text-xs font-semibold text-stone-700 lg:col-span-2">Report<select className="min-h-10 rounded-md border border-stone-300 bg-white px-3 text-sm font-normal" onChange={(event) => { setReportKey(event.target.value); setReport(null) }} value={reportKey}><option value="">Select a report</option>{availableReports.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}</select></label>
             <label className="grid gap-1 text-xs font-semibold text-stone-700">From<input className="min-h-10 rounded-md border border-stone-300 px-3 text-sm font-normal" onChange={(event) => setFrom(event.target.value)} type="date" value={from} /></label>
             <label className="grid gap-1 text-xs font-semibold text-stone-700">To<input className="min-h-10 rounded-md border border-stone-300 px-3 text-sm font-normal" onChange={(event) => setTo(event.target.value)} type="date" value={to} /></label>
-            <label className="relative grid min-w-0 content-end"><span className="sr-only">Search</span><Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" size={16} /><input className="min-h-10 w-full min-w-0 rounded-md border border-stone-300 pl-9 pr-3 text-sm" onChange={(event) => setSearch(event.target.value)} placeholder="Search report rows" value={search} /></label>
+            <label className="grid min-w-0 content-end gap-1 text-xs font-semibold text-stone-700">
+              <span className="sr-only">Search</span>
+              <span className="relative block">
+                <Search
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-3 my-auto text-stone-400"
+                  size={16}
+                />
+                <input
+                  className="min-h-10 w-full min-w-0 rounded-md border border-stone-300 pl-9 pr-3 text-sm font-normal"
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search report rows"
+                  value={search}
+                />
+              </span>
+            </label>
           </div>
           <div className="mt-4 flex flex-wrap justify-end gap-2">
             <button className="min-h-9 rounded-md border border-stone-300 px-4 text-sm font-semibold text-wine-900 disabled:opacity-50" disabled={!reportKey || running} onClick={() => void runSelectedReport()} type="button">{running ? 'Generating…' : 'Generate report'}</button>

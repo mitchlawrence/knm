@@ -7,7 +7,7 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
+import { getStaffPermissions, restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
 import MisLayout from '../../mis/components/mis-layout'
 import MisPageLoading from '../../mis/components/mis-page-loading'
 import { PieChart } from '../../mis/components/data-visualizations'
@@ -299,6 +299,7 @@ function AssetDetailDialog({
 export default function AssetManagementPage() {
   const [pageState, setPageState] = useState<PageState>('loading')
   const [session, setSession] = useState<AuthSession | null>(null)
+  const [permissions, setPermissions] = useState<string[]>([])
   const [reference, setReference] = useState<AssetReference | null>(null)
   const [categories, setCategories] = useState<AssetCategory[]>([])
   const [assets, setAssets] = useState<AssetRecord[]>([])
@@ -313,7 +314,7 @@ export default function AssetManagementPage() {
   const [loadError, setLoadError] = useState('')
   const [busy, setBusy] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
-  const canEdit = ['admin', 'finance'].includes(session?.staff.roleKey ?? '')
+  const canEdit = permissions.includes('assets.manage')
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search), 250)
@@ -330,12 +331,14 @@ export default function AssetManagementPage() {
           window.location.assign('/mis/login')
           return
         }
-        if (!['admin', 'finance', 'maintenance'].includes(restored.staff.roleKey)) {
+        setSession(restored)
+        const grantedPermissions = await getStaffPermissions()
+        if (!grantedPermissions.includes('assets.view')) {
           setPageState('forbidden')
           return
         }
-        setSession(restored)
-        const referenceData = ['admin', 'finance'].includes(restored.staff.roleKey)
+        setPermissions(grantedPermissions)
+        const referenceData = grantedPermissions.includes('assets.manage')
           ? await getAssetReference()
           : null
         const categoryData = referenceData?.categories ?? await listAssetCategories()
@@ -442,7 +445,7 @@ export default function AssetManagementPage() {
   }
 
   if (pageState === 'forbidden') {
-    return <MisLayout activeItem="asset-management" breadcrumbs={['Business Operations', 'Inventory Management', 'Asset Management']} onSignOut={() => void handleSignOut()} session={session!}><section className="rounded-xl border border-rose-100 bg-white p-8"><h1 className="text-xl font-bold">Access restricted</h1><p className="mt-2 text-sm text-stone-600">Asset information is available to administrators, finance, and maintenance staff.</p></section></MisLayout>
+    return <MisLayout activeItem="asset-management" breadcrumbs={['Business Operations', 'Inventory Management', 'Asset Management']} onSignOut={() => void handleSignOut()} session={session!}><section className="rounded-xl border border-rose-100 bg-white p-8"><h1 className="text-xl font-bold">Access restricted</h1><p className="mt-2 text-sm text-stone-600">Your assigned permissions do not include asset access.</p></section></MisLayout>
   }
 
   if (pageState === 'error') {

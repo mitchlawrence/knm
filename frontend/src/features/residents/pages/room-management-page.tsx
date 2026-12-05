@@ -10,7 +10,7 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
+import { getStaffPermissions, restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
 import MisLayout from '../../mis/components/mis-layout'
 import MisPageLoading from '../../mis/components/mis-page-loading'
 import {
@@ -431,6 +431,7 @@ export default function RoomManagementPage() {
   const isRoomDetail = Boolean(roomId)
   const [pageState, setPageState] = useState<PageState>('loading')
   const [session, setSession] = useState<AuthSession | null>(null)
+  const [permissions, setPermissions] = useState<string[]>([])
   const [rooms, setRooms] = useState<ResidentRoom[]>([])
   const [detail, setDetail] = useState<RoomDetail | null>(null)
   const [filter, setFilter] = useState<RoomFilter>('all')
@@ -458,12 +459,14 @@ export default function RoomManagementPage() {
           window.location.replace(`/${restoredSession.context}`)
           return
         }
-        if (!['admin', 'social_worker', 'nurse'].includes(restoredSession.staff.roleKey)) {
+        const grantedPermissions = await getStaffPermissions()
+        if (!grantedPermissions.includes('rooms.view')) {
           setPageState('forbidden')
           return
         }
 
         setSession(restoredSession)
+        setPermissions(grantedPermissions)
         const [roomRecords, roomRecord] = await Promise.all([
           listRooms(),
           roomId ? getRoom(roomId) : Promise.resolve(null),
@@ -487,9 +490,8 @@ export default function RoomManagementPage() {
     }
   }, [roomId])
 
-  const roleKey = session?.staff.roleKey
-  const canEditRooms = roleKey === 'admin'
-  const canAssignResidents = roleKey === 'admin' || roleKey === 'social_worker'
+  const canEditRooms = permissions.includes('rooms.manage')
+  const canAssignResidents = permissions.includes('residents.manage')
   const filteredRooms = useMemo(
     () => rooms.filter((room) => filter === 'all' || room.residentSex === filter),
     [filter, rooms],
@@ -619,7 +621,7 @@ export default function RoomManagementPage() {
             {pageState === 'forbidden' ? 'Room management restricted' : 'Rooms unavailable'}
           </h1>
           <p className="mt-2 text-sm text-stone-600">
-            {pageState === 'forbidden' ? 'This section is not available for your staff role.' : error}
+            {pageState === 'forbidden' ? 'Your assigned permissions do not include room access.' : error}
           </p>
           <a className="mt-5 inline-block font-semibold text-wine-900" href="/mis">
             Return to dashboard

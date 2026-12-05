@@ -1,6 +1,6 @@
 import { ArrowLeft, LoaderCircle, Plus, UserRound } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
-import { restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
+import { getStaffPermissions, restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
 import MisLayout from '../../mis/components/mis-layout'
 import MisPageLoading from '../../mis/components/mis-page-loading'
 import { getResident, type ResidentRecord } from '../api'
@@ -125,6 +125,7 @@ export default function ResidentProfilePage() {
   const residentId = getResidentIdFromPath()
   const [pageState, setPageState] = useState<PageState>('loading')
   const [session, setSession] = useState<AuthSession | null>(null)
+  const [permissions, setPermissions] = useState<string[]>([])
   const [resident, setResident] = useState<ResidentRecord | null>(null)
   const [activeTab, setActiveTab] = useState<ProfileTab>('overview')
   const [pageError, setPageError] = useState('')
@@ -172,7 +173,8 @@ export default function ResidentProfilePage() {
           return
         }
 
-        if (!['admin', 'social_worker', 'nurse'].includes(restoredSession.staff.roleKey)) {
+        const grantedPermissions = await getStaffPermissions()
+        if (!grantedPermissions.includes('residents.view')) {
           setPageState('forbidden')
           return
         }
@@ -187,6 +189,7 @@ export default function ResidentProfilePage() {
 
         if (active) {
           setSession(restoredSession)
+          setPermissions(grantedPermissions)
           setResident(profile)
           setPageState('ready')
         }
@@ -252,8 +255,10 @@ export default function ResidentProfilePage() {
     }
 
     let active = true
-    const canManage = ['admin', 'social_worker'].includes(activeSession.staff.roleKey)
-    const nurseCanView = activeSession.staff.roleKey === 'nurse'
+    const canManage = permissions.includes('residents.manage')
+    const canViewHealth = permissions.includes('health.view')
+    const canViewRooms = permissions.includes('rooms.view')
+    const canViewOutdoor = permissions.includes('outdoor.view')
 
     async function loadTab(residentKey: string) {
       try {
@@ -266,7 +271,7 @@ export default function ResidentProfilePage() {
             setCaseRecords(records)
             setRelatives(residentRelatives)
           }
-        } else if (activeTab === 'health' && (canManage || nurseCanView)) {
+        } else if (activeTab === 'health' && canViewHealth) {
           const [assessments, residentPrescriptions] = await Promise.all([
             getResidentHealthAssessments(residentKey),
             getResidentPrescriptions(residentKey),
@@ -275,7 +280,7 @@ export default function ResidentProfilePage() {
             setHealthAssessments(assessments)
             setPrescriptions(residentPrescriptions)
           }
-        } else if (activeTab === 'room') {
+        } else if (activeTab === 'room' && canViewRooms) {
           const [assignments, availableRooms] = await Promise.all([
             getResidentRoomHistory(residentKey),
             listRooms(),
@@ -284,7 +289,7 @@ export default function ResidentProfilePage() {
             setRoomHistory(assignments)
             setRooms(availableRooms)
           }
-        } else if (activeTab === 'outdoor') {
+        } else if (activeTab === 'outdoor' && canViewOutdoor) {
           const events = await getResidentOutdoorHistory(residentKey)
           if (active) {
             setOutdoorEvents(events)
@@ -311,7 +316,7 @@ export default function ResidentProfilePage() {
     return () => {
       active = false
     }
-  }, [activeTab, resident, session])
+  }, [activeTab, permissions, resident, session])
 
   function selectTab(tab: ProfileTab) {
     setTabError('')
@@ -319,16 +324,20 @@ export default function ResidentProfilePage() {
     setActiveTab(tab)
   }
 
-  const isNurse = session?.staff.roleKey === 'nurse'
-  const canManageResidentRecords =
-    session?.staff.roleKey === 'admin' || session?.staff.roleKey === 'social_worker'
+  const canManageResidentRecords = permissions.includes('residents.manage')
+  const canManageHealth = permissions.includes('health.manage')
+  const canViewHealth = permissions.includes('health.view')
+  const canViewRooms = permissions.includes('rooms.view')
+  const canViewOutdoor = permissions.includes('outdoor.view')
   const visibleTabs = tabLabels.filter((tab) => {
     if (tab.key === 'case' || tab.key === 'biometrics') {
       return canManageResidentRecords
     }
     if (tab.key === 'health') {
-      return canManageResidentRecords || isNurse
+      return canViewHealth
     }
+    if (tab.key === 'room') return canViewRooms
+    if (tab.key === 'outdoor') return canViewOutdoor
     return true
   })
 
@@ -630,7 +639,7 @@ export default function ResidentProfilePage() {
           </h1>
           <p aria-live="polite" className="mt-3 text-sm leading-6 text-stone-600" role="alert">
             {pageState === 'forbidden'
-              ? 'This resident profile is not available for your staff role.'
+              ? 'Your assigned permissions do not include resident-profile access.'
               : pageError}
           </p>
           <a className="mt-6 inline-flex min-h-11 items-center gap-2 rounded-xl bg-wine-900 px-4 font-semibold text-white" href="/mis/residents/list">
@@ -801,7 +810,7 @@ export default function ResidentProfilePage() {
                     </article>
                   ))}
                 </div>
-                {resident.status === 'active' && (
+                {canManageHealth && resident.status === 'active' && (
                   <form className="mt-5 grid gap-3 border-t border-stone-100 pt-4" onSubmit={(event) => void handleCreateCaseRecord(event)}>
                     <h3 className="text-sm font-bold text-ink">Add case record</h3>
                     <label className="grid gap-2 text-sm font-semibold text-ink">
@@ -842,7 +851,7 @@ export default function ResidentProfilePage() {
                     </article>
                   ))}
                 </div>
-                {resident.status === 'active' && (
+                {canManageHealth && resident.status === 'active' && (
                   <form className="mt-5 grid gap-3 border-t border-stone-100 pt-4 sm:grid-cols-2" onSubmit={(event) => void handleCreateRelative(event)}>
                     <h3 className="text-sm font-bold text-ink sm:col-span-2">Add relative</h3>
                     <label className="grid gap-2 text-sm font-semibold text-ink">
@@ -876,7 +885,7 @@ export default function ResidentProfilePage() {
             </div>
           )}
 
-          {activeTab === 'health' && (canManageResidentRecords || isNurse) && (
+          {activeTab === 'health' && canViewHealth && (
             <div className="grid gap-5 xl:grid-cols-2">
               <section className="rounded-lg border border-[#f1dddd] bg-white p-5">
                 <h2 className="font-bold text-ink">Health assessment history</h2>
@@ -921,7 +930,7 @@ export default function ResidentProfilePage() {
             </div>
           )}
 
-          {activeTab === 'room' && (
+          {activeTab === 'room' && canViewRooms && (
             <section className="rounded-lg border border-[#f1dddd] bg-white p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
@@ -953,7 +962,7 @@ export default function ResidentProfilePage() {
             </section>
           )}
 
-          {activeTab === 'outdoor' && (
+          {activeTab === 'outdoor' && canViewOutdoor && (
             <section className="rounded-lg border border-[#f1dddd] bg-white p-5">
               <h2 className="font-bold text-ink">Outdoor activity history</h2>
               {session.staff.roleKey === 'admin' && resident.status === 'active' && (

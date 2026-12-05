@@ -1,6 +1,6 @@
 import { ArrowLeft, ClipboardCheck, HeartPulse, Pill, ShieldAlert } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
+import { getStaffPermissions, restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
 import MisLayout from '../../mis/components/mis-layout'
 import MisPageLoading from '../../mis/components/mis-page-loading'
 import { getHealthRecords, type HealthRecordsRegister } from '../resident-workflow-api'
@@ -43,7 +43,8 @@ export default function HealthRecordsPage() {
           window.location.replace(`/${restoredSession.context}`)
           return
         }
-        if (!['admin', 'nurse'].includes(restoredSession.staff.roleKey)) {
+        const permissions = await getStaffPermissions()
+        if (!permissions.includes('health.view')) {
           setPageState('forbidden')
           return
         }
@@ -108,7 +109,7 @@ export default function HealthRecordsPage() {
             {pageState === 'forbidden' ? 'Health records access restricted' : 'Health records unavailable'}
           </h1>
           <p className="mt-2 text-sm text-stone-600">
-            {pageState === 'forbidden' ? 'Health records are available to nurses and administrators.' : error}
+            {pageState === 'forbidden' ? 'Your assigned permissions do not include health-record access.' : error}
           </p>
           <a className="mt-5 inline-flex items-center gap-2 font-semibold text-wine-900" href="/mis">
             <ArrowLeft size={16} /> Return to dashboard

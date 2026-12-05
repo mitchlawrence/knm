@@ -1,6 +1,6 @@
 import { ArrowLeft, LoaderCircle, Pencil, Plus, Search, UserRound } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
+import { getStaffPermissions, restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
 import MisLayout from '../../mis/components/mis-layout'
 import MisPageLoading from '../../mis/components/mis-page-loading'
 import {
@@ -80,6 +80,7 @@ function calculateAge(birthDate: string | null, estimatedAge: number | null) {
 export default function ResidentManagementPage() {
   const [pageState, setPageState] = useState<PageState>('loading')
   const [session, setSession] = useState<AuthSession | null>(null)
+  const [canManageResidents, setCanManageResidents] = useState(false)
   const [residents, setResidents] = useState<ResidentRecord[]>([])
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'discharged'>(() => {
@@ -117,15 +118,13 @@ export default function ResidentManagementPage() {
           return
         }
 
-        setSession(restoredSession)
-
-        if (
-          restoredSession.staff.roleKey !== 'admin' &&
-          restoredSession.staff.roleKey !== 'social_worker'
-        ) {
+        const permissions = await getStaffPermissions()
+        if (!permissions.includes('residents.view')) {
           setPageState('forbidden')
           return
         }
+        setSession(restoredSession)
+        setCanManageResidents(permissions.includes('residents.manage'))
 
         const records = await listResidents()
 
@@ -188,6 +187,7 @@ export default function ResidentManagementPage() {
 
   async function handleSaveResident(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!canManageResidents) return
     setDialogError('')
     setPageError('')
     setNotice('')
@@ -289,7 +289,7 @@ export default function ResidentManagementPage() {
           </h1>
           <p aria-live="polite" className="mt-3 text-sm leading-6 text-stone-600" role="alert">
             {forbidden
-              ? 'Only administrators and social workers can access resident profiles.'
+              ? 'Your assigned permissions do not include resident access.'
               : pageError}
           </p>
           <a
@@ -335,7 +335,7 @@ export default function ResidentManagementPage() {
                 Review resident details, room assignments, biometrics, and in/out status.
               </p>
             </div>
-            <button
+            {canManageResidents && <button
               className="inline-flex min-h-10 items-center gap-2 rounded-md bg-[#78002f] px-4 text-sm font-semibold text-white transition hover:bg-[#5e0025]"
               onClick={() => {
                 setDialogError('')
@@ -346,7 +346,7 @@ export default function ResidentManagementPage() {
             >
               <Plus aria-hidden="true" size={16} />
               New resident
-            </button>
+            </button>}
           </div>
 
           {pageError && (
@@ -459,7 +459,9 @@ export default function ResidentManagementPage() {
                 </p>
                 <p className="mt-2 text-sm text-stone-600">
                   {residents.length === 0
-                    ? 'Add a resident profile to begin building the directory.'
+                    ? canManageResidents
+                      ? 'Add a resident profile to begin building the directory.'
+                      : 'There are no resident profiles to display.'
                     : 'Try a different name or resident number.'}
                 </p>
               </div>
@@ -475,7 +477,7 @@ export default function ResidentManagementPage() {
                       <th className="px-3 py-3 font-semibold">Biometrics / QR</th>
                       <th className="px-3 py-3 font-semibold">In / out</th>
                       <th className="px-3 py-3 font-semibold">Status</th>
-                      <th className="px-3 py-3 font-semibold">Actions</th>
+                      <th className="px-3 py-3 font-semibold">Profile</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#f2e3e3]">
@@ -537,7 +539,7 @@ export default function ResidentManagementPage() {
                               >
                                 View profile
                               </a>
-                              {resident.status === 'active' && (
+                              {canManageResidents && resident.status === 'active' && (
                                 <button
                                   className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-[#dfcccc] px-3 text-xs font-semibold text-stone-700 hover:bg-stone-50"
                                   onClick={() => {
@@ -563,7 +565,7 @@ export default function ResidentManagementPage() {
           </div>
         </section>
       </MisLayout>
-      {formTarget !== undefined && (
+      {canManageResidents && formTarget !== undefined && (
         <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-wine-950/50 p-4">
           <section
             aria-labelledby="resident-form-title"

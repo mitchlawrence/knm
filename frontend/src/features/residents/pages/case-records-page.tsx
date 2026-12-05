@@ -10,7 +10,7 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
+import { getStaffPermissions, restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
 import MisLayout from '../../mis/components/mis-layout'
 import MisPageLoading from '../../mis/components/mis-page-loading'
 import {
@@ -123,7 +123,8 @@ export default function CaseRecordsPage() {
           window.location.replace(`/${restoredSession.context}`)
           return
         }
-        if (!['admin', 'social_worker'].includes(restoredSession.staff.roleKey)) {
+        const permissions = await getStaffPermissions()
+        if (!permissions.includes('residents.manage')) {
           setPageState('forbidden')
           return
         }
@@ -307,7 +308,7 @@ export default function CaseRecordsPage() {
             {pageState === 'forbidden' ? 'Case records access restricted' : 'Case records unavailable'}
           </h1>
           <p className="mt-2 text-sm text-stone-600">
-            {pageState === 'forbidden' ? 'Case records are available to administrators and social workers.' : error}
+            {pageState === 'forbidden' ? 'Your assigned permissions do not include case management.' : error}
           </p>
           <a className="mt-5 inline-flex items-center gap-2 font-semibold text-wine-900" href="/mis/residents">Return to resident overview</a>
         </section>

@@ -190,3 +190,21 @@ export async function authenticatedFetch(path: string, init: RequestInit = {}) {
   response = await send(accessToken)
   return readableErrorResponse(response)
 }
+
+export async function getStaffPermissions() {
+  const response = await authenticatedFetch('/api/mis/permissions')
+  const result = (await response.json()) as { permissions?: unknown; error?: string }
+
+  if (!response.ok) {
+    throw new Error(result.error ?? 'Permissions could not be loaded.')
+  }
+
+  if (
+    !Array.isArray(result.permissions) ||
+    !result.permissions.every((permission): permission is string => typeof permission === 'string')
+  ) {
+    throw new Error('The permissions response was invalid.')
+  }
+
+  return result.permissions
+}

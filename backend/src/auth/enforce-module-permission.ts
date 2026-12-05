@@ -31,12 +31,20 @@ function permissionForRequest(request: Request) {
     return reportPermissions[reportKey ?? '']
   }
 
-  if (root === 'health-records' || segments.includes('health')) {
+  if (
+    root === 'health-records' ||
+    segments.includes('health') ||
+    segments.includes('health-assessments') ||
+    segments.includes('prescriptions')
+  ) {
     return write ? 'health.manage' : 'health.view'
   }
 
   if (root === 'admissions') return write ? 'admissions.manage' : 'admissions.view'
-  if (root === 'rooms') return write ? 'rooms.manage' : 'rooms.view'
+  if (root === 'rooms') {
+    if (segments[1] === 'eligible-residents') return 'residents.manage'
+    return write ? 'rooms.manage' : 'rooms.view'
+  }
   if (root === 'maintenance') {
     if (segments[1] === 'report') return 'maintenance.report'
     if (segments.includes('status')) return 'maintenance.work'
@@ -46,11 +54,17 @@ function permissionForRequest(request: Request) {
     if (segments[1] === 'consumptions') return write ? 'inventory.consume' : 'inventory.view'
     return write ? 'inventory.manage' : 'inventory.view'
   }
-  if (root === 'assets') return write ? 'assets.manage' : 'assets.view'
+  if (root === 'assets') {
+    if (segments[1] === 'reference') return 'assets.manage'
+    return write ? 'assets.manage' : 'assets.view'
+  }
   if (root === 'resident-management') return 'residents.view'
-  if (root === 'case-records') return write ? 'residents.manage' : 'residents.view'
+  if (root === 'case-records') return 'residents.manage'
   if (root === 'residents') {
-    if (segments.includes('identification')) return write ? 'residents.manage' : 'residents.view'
+    if (segments.includes('identification') || segments.includes('case-records') || segments.includes('relatives')) {
+      return 'residents.manage'
+    }
+    if (segments.includes('room-history')) return 'rooms.view'
     return write ? 'residents.manage' : 'residents.view'
   }
 

@@ -279,15 +279,33 @@ async function transaction<T>(callback: (client: PoolClient) => Promise<T>) {
 const router = Router()
 router.use(workflowRateLimit, requireAccessToken)
 
-router.get('/resident-management/overview', requireRoles('admin', 'social_worker'), async (_request, response) => {
+router.get('/resident-management/overview', requireRoles('admin', 'social_worker'), async (request, response) => {
   try {
+    if (!request.auth) {
+      response.status(401).json({ error: 'Authentication is required.' })
+      return
+    }
+
+    const grantedPermissions = await getDatabasePool().query<{ permission_key: string }>(
+      `SELECT permission_key
+       FROM staff_role_permissions
+       WHERE role_key = $1 AND allowed = true`,
+      [request.auth.roleKey],
+    )
+    const permissions = new Set(grantedPermissions.rows.map((permission) => permission.permission_key))
+    const canViewAdmissions = permissions.has('admissions.view')
+    const canViewHealth = permissions.has('health.view')
+    const canViewRooms = permissions.has('rooms.view')
     const [stats, recentAdmissions, roomOccupancy, healthDue, careLevelDistribution] = await Promise.all([
       getDatabasePool().query(
         `SELECT
            (SELECT count(*)::int FROM residents WHERE status = 'active') AS "activeResidents",
            (SELECT count(*)::int FROM residents WHERE status = 'discharged') AS "dischargedResidents",
-           (SELECT count(*)::int FROM admissions WHERE status = 'in_progress') AS "pendingAdmissions",
-           (SELECT count(*)::int
+           CASE WHEN $1::boolean
+             THEN (SELECT count(*)::int FROM admissions WHERE status = 'in_progress')
+             ELSE 0
+           END AS "pendingAdmissions",
+           CASE WHEN $2::boolean THEN (SELECT count(*)::int
             FROM residents r
             LEFT JOIN LATERAL (
               SELECT assessed_at
@@ -298,11 +316,13 @@ router.get('/resident-management/overview', requireRoles('admin', 'social_worker
             ) latest ON true
             WHERE r.status = 'active'
               AND (latest.assessed_at IS NULL OR latest.assessed_at < now() - interval '30 days')
-           ) AS "healthAssessmentsDue"`,
+           ) ELSE 0 END AS "healthAssessmentsDue"`,
+        [canViewAdmissions, canViewHealth],
       ),
-      getDatabasePool().query(
+      canViewAdmissions ? getDatabasePool().query(
         `SELECT r.id, r.resident_number AS "residentNumber", r.full_name AS "fullName",
-                a.admitted_at AS "admittedAt", rm.room_code AS "roomCode"
+                a.admitted_at AS "admittedAt",
+                CASE WHEN $1::boolean THEN rm.room_code ELSE NULL END AS "roomCode"
          FROM residents r
          LEFT JOIN admissions a ON a.resident_id = r.id
          LEFT JOIN LATERAL (
@@ -316,8 +336,9 @@ router.get('/resident-management/overview', requireRoles('admin', 'social_worker
          WHERE r.status = 'active'
          ORDER BY a.admitted_at DESC NULLS LAST, r.created_at DESC
          LIMIT 6`,
-      ),
-      getDatabasePool().query(
+        [canViewRooms],
+      ) : Promise.resolve({ rows: [] }),
+      canViewRooms ? getDatabasePool().query(
         `SELECT r.id, r.room_code AS "roomCode", r.location, r.capacity,
                 r.capacity - count(a.id)::int AS available,
                 count(a.id)::int AS occupied
@@ -327,8 +348,8 @@ router.get('/resident-management/overview', requireRoles('admin', 'social_worker
          WHERE r.active
          GROUP BY r.id
          ORDER BY r.room_code`,
-      ),
-      getDatabasePool().query(
+      ) : Promise.resolve({ rows: [] }),
+      canViewHealth ? getDatabasePool().query(
         `SELECT r.id, r.resident_number AS "residentNumber", r.full_name AS "fullName",
                 latest.assessed_at AS "lastAssessmentAt"
          FROM residents r
@@ -343,7 +364,7 @@ router.get('/resident-management/overview', requireRoles('admin', 'social_worker
            AND (latest.assessed_at IS NULL OR latest.assessed_at < now() - interval '30 days')
          ORDER BY latest.assessed_at NULLS FIRST, r.full_name
          LIMIT 6`,
-      ),
+      ) : Promise.resolve({ rows: [] }),
       getDatabasePool().query(
         `SELECT care_level AS "careLevel", count(*)::int AS "residentCount"
          FROM residents
