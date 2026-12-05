@@ -1,6 +1,5 @@
 import {
   AlertTriangle,
-  LoaderCircle,
   Pencil,
   Plus,
   RefreshCw,
@@ -10,6 +9,8 @@ import {
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
 import MisLayout from '../../mis/components/mis-layout'
+import MisPageLoading from '../../mis/components/mis-page-loading'
+import { PieChart } from '../../mis/components/data-visualizations'
 import {
   createAsset,
   getAsset,
@@ -437,7 +438,7 @@ export default function AssetManagementPage() {
   const activeCategories = useMemo(() => categories, [categories])
 
   if (pageState === 'loading') {
-    return <main className="grid min-h-screen place-items-center bg-rose-50"><LoaderCircle className="animate-spin text-wine-900" /></main>
+    return <MisPageLoading activeItem="asset-management" breadcrumbs={['Business Operations', 'Inventory Management', 'Asset Management']} label="Loading asset management" onSignOut={() => void handleSignOut()} session={session} />
   }
 
   if (pageState === 'forbidden') {
@@ -466,6 +467,16 @@ export default function AssetManagementPage() {
           <AssetMetric label="Out of service" value={summary.outOfService} />
           <AssetMetric label="Disposed records" value={summary.disposed} />
         </section>
+        <PieChart
+          description="Current count of asset records by lifecycle status."
+          items={[
+            { label: 'In service', value: summary.inService, color: '#166534' },
+            { label: 'Under maintenance', value: summary.underMaintenance, color: '#a16207' },
+            { label: 'Out of service', value: summary.outOfService, color: '#b91c1c' },
+            { label: 'Disposed', value: summary.disposed, color: '#78716c' },
+          ]}
+          title="Asset status"
+        />
         <section className="overflow-hidden rounded-lg border border-rose-100 bg-white">
           <div className="flex flex-wrap items-center gap-2 border-b border-rose-100 p-3">
             <label className="relative min-w-48 flex-1 sm:max-w-72"><Search className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" size={15} /><input aria-label="Search assets" className={`${inputClass()} w-full pl-9`} onChange={(event) => setSearch(event.target.value)} placeholder="Search name, tag or serial" value={search} /></label>

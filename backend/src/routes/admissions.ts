@@ -19,6 +19,7 @@ interface AdmissionRow extends QueryResultRow {
   reason: string
   birthDate: string | null
   birthDateEstimated: boolean
+  estimatedAge: number | null
   birthplace: string | null
   homeAddress: string | null
   contactNumber: string | null
@@ -63,6 +64,7 @@ const admissionInputSchema = z
     reason: z.string().trim().min(5).max(2000),
     birthDate: z.iso.date().nullable().default(null),
     birthDateEstimated: z.boolean().default(false),
+    estimatedAge: z.number().int().min(1).max(130).nullable().default(null),
     birthplace: z.string().trim().max(160).nullable().default(null),
     homeAddress: z.string().trim().max(500).nullable().default(null),
     contactNumber: z.string().trim().max(40).nullable().default(null),
@@ -106,6 +108,13 @@ const admissionInputSchema = z
     message: 'Enter the estimated birth date or clear the estimated-date option.',
   })
   .refine(
+    (admission) => admission.birthDate === null || admission.estimatedAge === null,
+    {
+      path: ['estimatedAge'],
+      message: 'Enter either a birth date or an estimated age, not both.',
+    },
+  )
+  .refine(
     (admission) =>
       admission.birthDate === null ||
       admission.birthDate <= new Date().toISOString().slice(0, 10),
@@ -132,7 +141,7 @@ const admissionStatusSchema = z
 
 const admissionRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 60,
+  limit: 300,
   standardHeaders: 'draft-8',
   legacyHeaders: false,
 })
@@ -144,6 +153,7 @@ const admissionColumns = `id, admission_number AS "admissionNumber",
                           referred_by AS "referredBy", referral_date::text AS "referralDate",
                           reason, birth_date::text AS "birthDate",
                           birth_date_estimated AS "birthDateEstimated", birthplace,
+                          estimated_age AS "estimatedAge",
                           home_address AS "homeAddress", contact_number AS "contactNumber",
                           emergency_contact_name AS "emergencyContactName",
                           emergency_contact_relationship AS "emergencyContactRelationship",
@@ -158,8 +168,8 @@ const admissionColumns = `id, admission_number AS "admissionNumber",
 const admissionsRouter = Router()
 
 function requireAdmissionManager(request: Request, response: Response, next: NextFunction) {
-  if (request.auth?.roleKey !== 'admin' && request.auth?.roleKey !== 'social_worker') {
-    response.status(403).json({ error: 'Admission applications are restricted to administrators and social workers.' })
+  if (!request.auth) {
+    response.status(401).json({ error: 'Authentication is required.' })
     return
   }
 
@@ -168,12 +178,7 @@ function requireAdmissionManager(request: Request, response: Response, next: Nex
 
 admissionsRouter.use(admissionRateLimit, requireAccessToken)
 
-admissionsRouter.get('/', (request, response, next) => {
-  if (!['admin', 'social_worker', 'nurse'].includes(request.auth?.roleKey ?? '')) {
-    response.status(403).json({ error: 'Admission applications are restricted to authorized staff.' })
-    return
-  }
-
+admissionsRouter.get('/', (_request, _response, next) => {
   next()
 }, async (request, response) => {
   try {
@@ -182,7 +187,12 @@ admissionsRouter.get('/', (request, response, next) => {
               CASE
                 WHEN a.status <> 'in_progress' THEN 100
                 ELSE (
-                  20
+                  CASE
+                    WHEN (a.birth_date IS NOT NULL OR a.estimated_age IS NOT NULL)
+                     AND length(btrim(coalesce(a.birthplace, ''))) >= 2
+                     AND length(btrim(coalesce(a.home_address, ''))) >= 2
+                    THEN 20 ELSE 0
+                  END
                   + CASE WHEN a.case_type IS NOT NULL AND a.care_level IS NOT NULL THEN 20 ELSE 0 END
                   + CASE WHEN EXISTS (
                       SELECT 1 FROM health_assessments h WHERE h.admission_id = a.id
@@ -199,6 +209,10 @@ admissionsRouter.get('/', (request, response, next) => {
               END AS progress,
               CASE
                 WHEN a.status <> 'in_progress' THEN NULL
+                WHEN (a.birth_date IS NULL AND a.estimated_age IS NULL)
+                  OR length(btrim(coalesce(a.birthplace, ''))) < 2
+                  OR length(btrim(coalesce(a.home_address, ''))) < 2
+                  THEN 'Resident personal information'
                 WHEN a.case_type IS NULL OR a.care_level IS NULL THEN 'Social worker'
                 WHEN NOT EXISTS (
                   SELECT 1 FROM health_assessments h WHERE h.admission_id = a.id
@@ -280,7 +294,7 @@ admissionsRouter.post('/', requireAdmissionManager, async (request, response) =>
       `INSERT INTO admissions (
          id, admission_number, applicant_name, name_status, sex, referral_source,
          referral_source_other_detail, referred_by, referral_date, reason, created_by, updated_by
-         , birth_date, birth_date_estimated, birthplace, home_address, contact_number,
+         , birth_date, birth_date_estimated, estimated_age, birthplace, home_address, contact_number,
          emergency_contact_name, emergency_contact_relationship, emergency_contact_number,
          case_type, other_case_type_detail, care_level
        )
@@ -288,7 +302,7 @@ admissionsRouter.post('/', requireAdmissionManager, async (request, response) =>
          $1, EXTRACT(YEAR FROM $8::date)::text || '-' ||
            lpad(nextval('admission_number_seq')::text, 3, '0'),
          $2, $3, $4, $5, $6, $7, $8, $9, $10, $10,
-         $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21
+         $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22
        )
        RETURNING ${admissionColumns}`,
       [
@@ -304,6 +318,7 @@ admissionsRouter.post('/', requireAdmissionManager, async (request, response) =>
         staffId,
         parsed.data.birthDate,
         parsed.data.birthDateEstimated,
+        parsed.data.estimatedAge,
         parsed.data.birthplace,
         parsed.data.homeAddress,
         parsed.data.contactNumber,
@@ -355,18 +370,19 @@ admissionsRouter.patch('/:admissionId', requireAdmissionManager, async (request,
            reason = $8,
            birth_date = $9,
            birth_date_estimated = $10,
-           birthplace = $11,
-           home_address = $12,
-           contact_number = $13,
-           emergency_contact_name = $14,
-           emergency_contact_relationship = $15,
-           emergency_contact_number = $16,
-           case_type = $17,
-           other_case_type_detail = $18,
-           care_level = $19,
-           updated_by = $20,
+           estimated_age = $11,
+           birthplace = $12,
+           home_address = $13,
+           contact_number = $14,
+           emergency_contact_name = $15,
+           emergency_contact_relationship = $16,
+           emergency_contact_number = $17,
+           case_type = $18,
+           other_case_type_detail = $19,
+           care_level = $20,
+           updated_by = $21,
            updated_at = now()
-       WHERE id = $21 AND status = 'in_progress'
+       WHERE id = $22 AND status = 'in_progress'
        RETURNING ${admissionColumns}`,
       [
         parsed.data.applicantName,
@@ -379,6 +395,7 @@ admissionsRouter.patch('/:admissionId', requireAdmissionManager, async (request,
         parsed.data.reason,
         parsed.data.birthDate,
         parsed.data.birthDateEstimated,
+        parsed.data.estimatedAge,
         parsed.data.birthplace,
         parsed.data.homeAddress,
         parsed.data.contactNumber,

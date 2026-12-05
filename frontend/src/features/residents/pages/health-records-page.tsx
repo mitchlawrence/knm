@@ -1,7 +1,8 @@
-import { ArrowLeft, ClipboardCheck, HeartPulse, LoaderCircle, Pill, ShieldAlert } from 'lucide-react'
+import { ArrowLeft, ClipboardCheck, HeartPulse, Pill, ShieldAlert } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
 import MisLayout from '../../mis/components/mis-layout'
+import MisPageLoading from '../../mis/components/mis-page-loading'
 import { getHealthRecords, type HealthRecordsRegister } from '../resident-workflow-api'
 
 type PageState = 'loading' | 'ready' | 'forbidden' | 'error'
@@ -96,7 +97,7 @@ export default function HealthRecordsPage() {
   }, [register, search, dueOnly])
 
   if (pageState === 'loading') {
-    return <main className="grid min-h-screen place-items-center bg-rose-50"><LoaderCircle className="animate-spin text-wine-900" /></main>
+    return <MisPageLoading activeItem="health-records" breadcrumbs={['Business Operations', 'Health Records']} label="Loading health records" onSignOut={() => void handleSignOut()} session={session} />
   }
 
   if (pageState !== 'ready' || !session || !register) {

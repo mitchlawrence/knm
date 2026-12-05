@@ -1,7 +1,9 @@
-import { ArrowRight, BedDouble, ClipboardCheck, HeartPulse, LoaderCircle, UsersRound } from 'lucide-react'
+import { ArrowRight, BedDouble, ClipboardCheck, HeartPulse, UsersRound } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
 import MisLayout from '../../mis/components/mis-layout'
+import MisPageLoading from '../../mis/components/mis-page-loading'
+import { DonutChart } from '../../mis/components/data-visualizations'
 import {
   getResidentManagementOverview,
   type ResidentManagementOverview,
@@ -17,6 +19,13 @@ function displayDate(value: string | null) {
     day: 'numeric',
   })
 }
+
+const careLevels = [
+  { key: 'independent', label: 'Independent', color: '#e8a7b9' },
+  { key: 'needs_assistance', label: 'Needs assistance', color: '#c76d88' },
+  { key: 'wheelchair', label: 'Wheelchair', color: '#94324f' },
+  { key: 'bedridden', label: 'Bedridden', color: '#4d1027' },
+] as const
 
 export default function ResidentManagementOverviewPage() {
   const [pageState, setPageState] = useState<PageState>('loading')
@@ -74,7 +83,7 @@ export default function ResidentManagementOverviewPage() {
   }
 
   if (pageState === 'loading') {
-    return <main className="grid min-h-screen place-items-center bg-rose-50"><LoaderCircle className="animate-spin text-wine-900" /></main>
+    return <MisPageLoading activeItem="overview" breadcrumbs={['Business Operations', 'Resident Management', 'Overview']} label="Loading resident overview" onSignOut={() => void handleSignOut()} session={session} />
   }
 
   if (pageState !== 'ready' || !session || !overview) {
@@ -101,6 +110,10 @@ export default function ResidentManagementOverviewPage() {
     { label: 'Health checks due', value: overview.stats.healthAssessmentsDue, icon: HeartPulse, href: '/mis/health' },
     { label: 'Discharged residents', value: overview.stats.dischargedResidents, icon: BedDouble, href: '/mis/residents/list?status=discharged' },
   ]
+  const careLevelTotal = overview.careLevelDistribution.reduce(
+    (total, level) => total + level.residentCount,
+    0,
+  )
 
   return (
     <MisLayout
@@ -133,6 +146,18 @@ export default function ResidentManagementOverviewPage() {
             </a>
           ))}
         </div>
+
+        <DonutChart
+          description={`${careLevelTotal} active ${careLevelTotal === 1 ? 'resident' : 'residents'} by recorded care level.`}
+          items={careLevels.map((level) => ({
+            label: level.label,
+            value:
+              overview.careLevelDistribution.find((entry) => entry.careLevel === level.key)
+                ?.residentCount ?? 0,
+            color: level.color,
+          }))}
+          title="Resident care levels"
+        />
 
         <div className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(300px,0.85fr)]">
           <section className="overflow-hidden rounded-lg border border-[#f1dddd] bg-white">

@@ -38,6 +38,7 @@ export interface AdmissionApplication {
   reason: string
   birthDate: string | null
   birthDateEstimated: boolean
+  estimatedAge: number | null
   birthplace: string | null
   homeAddress: string | null
   contactNumber: string | null
@@ -69,6 +70,7 @@ export type AdmissionInput = Pick<
   | 'reason'
   | 'birthDate'
   | 'birthDateEstimated'
+  | 'estimatedAge'
   | 'birthplace'
   | 'homeAddress'
   | 'contactNumber'

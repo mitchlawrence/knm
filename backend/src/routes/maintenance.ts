@@ -46,7 +46,7 @@ const maintenanceRouter = Router()
 const businessTodaySql = "(now() AT TIME ZONE 'Asia/Manila')::date"
 const maintenanceRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 90,
+  limit: 300,
   standardHeaders: 'draft-8',
   legacyHeaders: false,
 })
@@ -157,15 +157,30 @@ const taskStatusSchema = z
     { path: ['note'], message: 'Explain why this task is being cancelled.' },
   )
 
-function requireRoles(...roles: string[]) {
+function requireRoles(..._roles: string[]) {
   return (request: Request, response: Response, next: NextFunction) => {
-    if (!request.auth || !roles.includes(request.auth.roleKey)) {
-      response.status(403).json({ error: 'You do not have permission to access maintenance.' })
+    if (!request.auth) {
+      response.status(401).json({ error: 'Authentication is required.' })
       return
     }
 
     next()
   }
+}
+
+async function hasMaintenanceManagerPermission(request: Request) {
+  const roleKey = request.auth?.roleKey
+  if (!roleKey) return false
+  if (roleKey === 'admin') return true
+
+  const result = await getDatabasePool().query<{ allowed: boolean }>(
+    `SELECT allowed
+     FROM staff_role_permissions
+     WHERE role_key = $1 AND permission_key = 'maintenance.manage'`,
+    [roleKey],
+  )
+
+  return result.rows[0]?.allowed === true
 }
 
 function validId(value: string) {
@@ -304,7 +319,7 @@ maintenanceRouter.get('/reference', async (_request, response) => {
 
 maintenanceRouter.get('/overview', async (request, response) => {
   const pool = getDatabasePool()
-  const isManager = ['admin', 'maintenance'].includes(request.auth?.roleKey ?? '')
+  const isManager = await hasMaintenanceManagerPermission(request)
 
   await withTransaction((client) => generateScheduledTasks(client))
 
@@ -386,7 +401,7 @@ maintenanceRouter.get('/overview', async (request, response) => {
 })
 
 maintenanceRouter.get('/tasks', async (request, response) => {
-  const isManager = ['admin', 'maintenance'].includes(request.auth?.roleKey ?? '')
+  const isManager = await hasMaintenanceManagerPermission(request)
   await withTransaction((client) => generateScheduledTasks(client))
 
   const query = z
@@ -725,7 +740,7 @@ maintenanceRouter.patch('/tasks/:taskId/status', async (request, response) => {
   }
 
   const input = parsed.data
-  const isManager = ['admin', 'maintenance'].includes(request.auth?.roleKey ?? '')
+  const isManager = await hasMaintenanceManagerPermission(request)
   const task = await withTransaction(async (client) => {
     const result = await client.query<TaskRow>(
       `SELECT id, assigned_to, created_by, status, asset_id

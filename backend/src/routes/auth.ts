@@ -12,6 +12,7 @@ import {
   verifyRefreshToken,
 } from '../auth/tokens.js'
 import { getDatabasePool } from '../db/pool.js'
+import { recordActivity } from '../services/activity-logging.js'
 
 interface StaffAccount extends QueryResultRow {
   id: string
@@ -171,6 +172,18 @@ authRouter.post('/login', loginRateLimit, async (request, response) => {
         refreshTokenExpiry,
       ],
     )
+    await database.query(
+      `UPDATE staff_accounts SET last_sign_in_at = now() WHERE id = $1`,
+      [account.id],
+    )
+    void recordActivity({
+      staffAccountId: account.id,
+      moduleKey: 'auth',
+      actionKey: 'sign_in',
+      description: `Signed in to the ${parsed.data.context === 'mis' ? 'MIS' : 'outdoor'} portal.`,
+    }).catch((error: unknown) => {
+      console.error('Sign-in activity log write failed.', error)
+    })
 
     response.append(
       'Set-Cookie',

@@ -76,6 +76,10 @@ export interface ResidentManagementOverview {
     pendingAdmissions: number
     healthAssessmentsDue: number
   }
+  careLevelDistribution: Array<{
+    careLevel: 'independent' | 'needs_assistance' | 'wheelchair' | 'bedridden'
+    residentCount: number
+  }>
   recentAdmissions: Array<{
     id: string
     residentNumber: string
@@ -166,6 +170,7 @@ export interface CaseRecordDetail extends CaseRecordSummary {
   nameStatus: string
   sex: 'female' | 'male' | 'unknown'
   birthDate: string | null
+  estimatedAge: number | null
   homeAddress: string | null
   residentStatus: 'active' | 'discharged' | null
   roomCode: string | null
@@ -214,6 +219,20 @@ export interface HealthRecordsRegister {
 }
 
 export interface HealthAssessmentInput {
+  bloodPressure: string
+  temperatureC: number
+  pulseBpm: number
+  oxygenSaturation: number
+  medicalHistory: string
+  allergies: string
+  currentMedications: string
+  mobilityNotes: string
+  assessmentNotes: string
+}
+
+export interface HealthAssessment {
+  id: string
+  assessedAt: string
   bloodPressure: string | null
   temperatureC: number | null
   pulseBpm: number | null
@@ -223,11 +242,6 @@ export interface HealthAssessmentInput {
   currentMedications: string
   mobilityNotes: string
   assessmentNotes: string
-}
-
-export interface HealthAssessment extends HealthAssessmentInput {
-  id: string
-  assessedAt: string
 }
 
 export interface ResidentCaseRecord {
@@ -264,6 +278,7 @@ export interface ResidentDocument {
   fileSizeBytes: number
   otherDetail: string | null
   uploadedAt: string
+  fileAvailable: boolean
 }
 
 export interface ResidentRoomAssignment {
@@ -301,10 +316,24 @@ export interface ConfirmedIdentity {
   fullName: string
   sex: 'female' | 'male' | 'unknown'
   birthDate: string | null
+  estimatedAge: number | null
 }
 
 interface ApiErrorResponse {
   error?: string
+  fields?: Record<string, string[] | undefined>
+}
+
+const workflowFieldLabels: Record<string, string> = {
+  bloodPressure: 'Blood pressure',
+  temperatureC: 'Temperature',
+  pulseBpm: 'Pulse',
+  oxygenSaturation: 'Oxygen saturation',
+  medicalHistory: 'Medical history',
+  allergies: 'Allergies',
+  currentMedications: 'Current medications',
+  mobilityNotes: 'Mobility notes',
+  assessmentNotes: 'Assessment notes',
 }
 
 async function requestWorkflowApi<T>(path: string, init?: RequestInit): Promise<T> {
@@ -312,7 +341,14 @@ async function requestWorkflowApi<T>(path: string, init?: RequestInit): Promise<
   const result = (await response.json()) as T & ApiErrorResponse
 
   if (!response.ok) {
-    throw new Error(result.error ?? 'The resident workflow request could not be completed.')
+    const fieldsToReview = Object.keys(result.fields ?? {})
+      .map(
+        (field) =>
+          workflowFieldLabels[field] ?? field.replace(/([a-z])([A-Z])/g, '$1 $2'),
+      )
+      .join(', ')
+    const message = result.error ?? 'The resident workflow request could not be completed.'
+    throw new Error(fieldsToReview ? `${message} Review: ${fieldsToReview}.` : message)
   }
 
   return result
@@ -648,6 +684,25 @@ export async function uploadResidentDocument(
 
   const result = await requestWorkflowApi<{ document: ResidentDocument }>(
     `/residents/${encodeURIComponent(residentId)}/documents`,
+    { method: 'POST', body },
+  )
+  return result.document
+}
+
+export async function uploadAdmissionDocument(
+  admissionId: string,
+  input: { file: File; documentType: ResidentDocument['documentType']; otherDetail: string | null },
+) {
+  const body = new FormData()
+  body.set('file', input.file)
+  body.set('documentType', input.documentType)
+
+  if (input.otherDetail) {
+    body.set('otherDetail', input.otherDetail)
+  }
+
+  const result = await requestWorkflowApi<{ document: ResidentDocument }>(
+    `/admissions/${encodeURIComponent(admissionId)}/documents`,
     { method: 'POST', body },
   )
   return result.document

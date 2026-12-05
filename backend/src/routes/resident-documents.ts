@@ -9,6 +9,7 @@ import { getDatabasePool } from '../db/pool.js'
 import {
   deleteAuthenticatedFile,
   getAuthenticatedDownloadUrl,
+  isAuthenticatedFileAvailable,
   uploadAuthenticatedFile,
 } from '../storage/cloudinary.js'
 
@@ -56,8 +57,13 @@ const documentInputSchema = z
 
 function requireRoles(...roles: string[]) {
   return (request: Request, response: Response, next: NextFunction) => {
-    if (!request.auth || !roles.includes(request.auth.roleKey)) {
-      response.status(403).json({ error: 'Resident documents are not available for your staff role.' })
+    if (!request.auth) {
+      response.status(401).json({ error: 'Authentication is required.' })
+      return
+    }
+
+    if (!roles.includes(request.auth.roleKey)) {
+      response.status(403).json({ error: 'You do not have permission to access this document.' })
       return
     }
 
@@ -152,12 +158,24 @@ async function listDocuments(
       [subjectId],
     )
 
-    response.status(200).json({
-      documents: result.rows.map(
-        ({ cloudinaryPublicId: _publicId, cloudinaryResourceType: _resourceType, cloudinaryFormat: _format, ...document }) =>
-          document,
-      ),
-    })
+    const documents = await Promise.all(
+      result.rows.map(async (document) => {
+        const fileAvailable = await isAuthenticatedFileAvailable(
+          document.cloudinaryPublicId,
+          document.cloudinaryResourceType,
+        )
+        const {
+          cloudinaryPublicId: _publicId,
+          cloudinaryResourceType: _resourceType,
+          cloudinaryFormat: _format,
+          ...metadata
+        } = document
+
+        return { ...metadata, fileAvailable }
+      }),
+    )
+
+    response.status(200).json({ documents })
   } catch (error) {
     console.error('Resident document list request failed.', error)
     response.status(503).json({ error: 'Resident documents are temporarily unavailable.' })
@@ -245,7 +263,7 @@ async function createDocument(
       return
     }
 
-    response.status(201).json({ document: result.rows[0] })
+    response.status(201).json({ document: { ...result.rows[0], fileAvailable: true } })
   } catch (error) {
     console.error('Resident document upload failed.', error)
     if (uploadedAsset) {
@@ -258,9 +276,11 @@ async function createDocument(
 
     response.status(503).json({
       error:
-        error instanceof Error && error.message.includes('CLOUDINARY_URL')
-          ? error.message
-          : 'The document could not be uploaded right now.',
+        !uploadedAsset && error instanceof Error && error.message.includes('CLOUDINARY_URL')
+          ? 'Private image storage is not configured. Set CLOUDINARY_URL for the backend and try again.'
+          : !uploadedAsset
+            ? 'Private image storage is currently unavailable. Check the backend Cloudinary service and try again.'
+            : 'The image reached private storage, but its resident record could not be saved. Check the backend database and retry.',
     })
   }
 }
@@ -346,6 +366,16 @@ router.get(
 
       if (!document) {
         response.status(404).json({ error: 'Resident document not found.' })
+        return
+      }
+
+      const fileAvailable = await isAuthenticatedFileAvailable(
+        document.cloudinaryPublicId,
+        document.cloudinaryResourceType,
+      )
+
+      if (!fileAvailable) {
+        response.status(410).json({ error: 'This document has been deleted from private storage.' })
         return
       }
 

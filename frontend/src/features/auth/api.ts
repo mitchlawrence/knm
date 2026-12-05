@@ -29,6 +29,33 @@ export function authApiUrl(path: string) {
   return `${apiBaseUrl}/api/auth${path}`
 }
 
+export function readableErrorResponse(response: Response) {
+  const contentType = response.headers.get('content-type') ?? ''
+
+  if (response.ok || contentType.includes('application/json')) {
+    return response
+  }
+
+  const error =
+    response.status === 429
+      ? 'You are making requests too quickly. Please wait a moment and try again.'
+      : response.status >= 500
+        ? 'The service is temporarily unavailable. Please try again later.'
+        : response.status === 403
+          ? 'You do not have permission to complete this action.'
+          : 'The request could not be completed. Please check the information and try again.'
+  const headers = new Headers(response.headers)
+  headers.delete('content-encoding')
+  headers.delete('content-length')
+  headers.set('content-type', 'application/json; charset=utf-8')
+
+  return new Response(JSON.stringify({ error }), {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  })
+}
+
 async function requestAuthSession() {
   const response = await fetch(authApiUrl('/refresh'), {
     method: 'POST',
@@ -67,7 +94,7 @@ export async function signOut() {
   })
 
   if (!response.ok) {
-    const result = (await response.json()) as { error?: string }
+    const result = (await readableErrorResponse(response).json()) as { error?: string }
     throw new Error(result.error ?? 'We could not end your session. Please try again.')
   }
 
@@ -81,7 +108,9 @@ export async function requestPasswordReset(email: string) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email }),
   })
-  const result = (await response.json()) as PasswordResetResponse & { error?: string }
+  const result = (await readableErrorResponse(response).json()) as PasswordResetResponse & {
+    error?: string
+  }
 
   if (!response.ok) {
     throw new Error(result.error ?? 'We could not request a password reset. Please try again.')
@@ -101,7 +130,9 @@ export async function confirmPasswordReset(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ token, password, passwordConfirmation }),
   })
-  const result = (await response.json()) as PasswordResetResponse & { error?: string }
+  const result = (await readableErrorResponse(response).json()) as PasswordResetResponse & {
+    error?: string
+  }
 
   if (!response.ok) {
     throw new Error(result.error ?? 'We could not update your password. Please try again.')
@@ -141,21 +172,21 @@ export async function authenticatedFetch(path: string, init: RequestInit = {}) {
   let response = await send(accessToken)
 
   if (response.status !== 401) {
-    return response
+    return readableErrorResponse(response)
   }
 
   const session = await restoreAuthSession()
 
   if (!session) {
-    return response
+    return readableErrorResponse(response)
   }
 
   accessToken = useAuthStore.getState().accessToken
 
   if (!accessToken) {
-    return response
+    return readableErrorResponse(response)
   }
 
   response = await send(accessToken)
-  return response
+  return readableErrorResponse(response)
 }

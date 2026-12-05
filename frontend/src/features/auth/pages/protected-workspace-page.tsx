@@ -8,6 +8,11 @@ import {
   type AuthSession,
 } from '../api'
 import MisLayout from '../../mis/components/mis-layout'
+import { DonutChart, LineChart, PieChart, VerticalBarChart } from '../../mis/components/data-visualizations'
+import { getInventoryDashboard } from '../../inventory/api'
+import { getMaintenanceOverview } from '../../maintenance/api'
+import { getDonationSummary, getOutdoorPerformance } from '../../mis/operations-api'
+import { getHealthRecords, getResidentManagementOverview } from '../../residents/resident-workflow-api'
 
 interface ProtectedWorkspacePageProps {
   context: AccessContext
@@ -30,6 +35,14 @@ const workspaceDetails = {
 
 type WorkspaceState = 'checking' | 'ready' | 'error'
 
+interface DashboardChart {
+  type: 'bar' | 'pie' | 'donut' | 'line'
+  title: string
+  description: string
+  items: Array<{ label: string; value: number; color?: string }>
+  valueFormatter?: (value: number) => string
+}
+
 const dashboardDateLabel = new Intl.DateTimeFormat(undefined, {
   weekday: 'long',
   year: 'numeric',
@@ -37,10 +50,20 @@ const dashboardDateLabel = new Intl.DateTimeFormat(undefined, {
   day: 'numeric',
 }).format(new Date())
 
+function dateInputValue(value: Date) {
+  const year = value.getFullYear()
+  const month = String(value.getMonth() + 1).padStart(2, '0')
+  const day = String(value.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
 export default function ProtectedWorkspacePage({ context }: ProtectedWorkspacePageProps) {
   const [workspaceState, setWorkspaceState] = useState<WorkspaceState>('checking')
   const [session, setSession] = useState<AuthSession | null>(null)
   const [error, setError] = useState('')
+  const [dashboardCharts, setDashboardCharts] = useState<DashboardChart[]>([])
+  const [dashboardLoading, setDashboardLoading] = useState(true)
+  const [dashboardError, setDashboardError] = useState('')
   const [retryCount, setRetryCount] = useState(0)
   const [isSigningOut, setIsSigningOut] = useState(false)
   const details = workspaceDetails[context]
@@ -82,6 +105,154 @@ export default function ProtectedWorkspacePage({ context }: ProtectedWorkspacePa
       active = false
     }
   }, [context, retryCount])
+
+  useEffect(() => {
+    const roleKey = session?.staff.roleKey
+    if (context !== 'mis' || !roleKey) return
+
+    let active = true
+
+    async function loadDashboardCharts() {
+      try {
+        const charts: DashboardChart[] = []
+
+        if (roleKey === 'admin' || roleKey === 'social_worker') {
+          const overview = await getResidentManagementOverview()
+          const careLevelLabels: Record<string, string> = {
+            independent: 'Independent',
+            needs_assistance: 'Needs assistance',
+            wheelchair: 'Wheelchair',
+            bedridden: 'Bedridden',
+          }
+          charts.push({
+            type: 'pie',
+            title: 'Resident care levels',
+            description: 'Active residents by recorded care level.',
+            items: overview.careLevelDistribution.map((row) => ({
+              label: careLevelLabels[row.careLevel] ?? row.careLevel,
+              value: row.residentCount,
+            })),
+          })
+        }
+
+        if (roleKey === 'admin' || roleKey === 'maintenance') {
+          const overview = await getMaintenanceOverview()
+          const taskCounts = new Map<string, number>()
+          for (const task of overview.week) {
+            const dateKey = task.dueOn.slice(0, 10)
+            taskCounts.set(dateKey, (taskCounts.get(dateKey) ?? 0) + 1)
+          }
+          charts.push({
+            type: 'bar',
+            title: 'Scheduled maintenance',
+            description: 'Tasks due on each day in the upcoming schedule.',
+            items: [...taskCounts.entries()]
+              .sort(([first], [second]) => first.localeCompare(second))
+              .map(([dateKey, value]) => ({
+                label: new Date(`${dateKey}T00:00:00`).toLocaleDateString(undefined, {
+                  weekday: 'short',
+                  month: 'short',
+                  day: 'numeric',
+                }),
+                value,
+              })),
+          })
+        }
+
+        if (roleKey === 'admin' || roleKey === 'cook') {
+          const inventory = await getInventoryDashboard()
+          charts.push({
+            type: 'donut',
+            title: 'Supplies by category',
+            description: 'Active supply records, kept separate by category.',
+            items: inventory.categories.map((category) => ({
+              label: category.category,
+              value: category.itemCount,
+            })),
+          })
+        }
+
+        if (roleKey === 'admin' || roleKey === 'finance') {
+          const summary = await getDonationSummary()
+          charts.push({
+            type: 'line',
+            title: 'Monthly donations and income',
+            description: 'Combined recorded value for the six months in the financial summary.',
+            items: summary.monthly.map((month) => ({
+              label: month.month,
+              value: Number(month.donationsPhp) + Number(month.otherIncomePhp),
+            })),
+            valueFormatter: (value) =>
+              new Intl.NumberFormat(undefined, {
+                style: 'currency',
+                currency: 'PHP',
+                maximumFractionDigits: 0,
+              }).format(value),
+          })
+        }
+
+        if (roleKey === 'admin' || roleKey === 'caregiver') {
+          const to = new Date()
+          const from = new Date(to)
+          from.setDate(from.getDate() - 29)
+          const performance = await getOutdoorPerformance({
+            from: dateInputValue(from),
+            to: dateInputValue(to),
+          })
+          charts.push({
+            type: 'pie',
+            title: 'Outdoor identification methods',
+            description: 'Recorded attempts by identification method.',
+            items: performance.methods.map((row) => ({
+              label:
+                row.method === 'face'
+                  ? 'Facial recognition'
+                  : row.method === 'qr'
+                    ? 'QR code'
+                    : 'Manual search',
+              value: Number(row.attempts),
+              color: row.method === 'face' ? '#78002f' : row.method === 'qr' ? '#2563eb' : '#78716c',
+            })),
+          })
+        }
+
+        if (roleKey === 'nurse') {
+          const health = await getHealthRecords()
+          charts.push({
+            type: 'donut',
+            title: 'Health follow-up overview',
+            description: 'Current nursing workload indicators.',
+            items: [
+              { label: 'Active residents', value: health.stats.activeResidents },
+              { label: 'Assessments due', value: health.stats.assessmentsDue, color: '#b91c1c' },
+              { label: 'Active prescriptions', value: health.stats.activePrescriptions, color: '#2563eb' },
+              { label: 'Residents with recorded allergies', value: health.stats.residentsWithAllergies, color: '#a16207' },
+            ],
+          })
+        }
+
+        if (active) {
+          setDashboardCharts(charts)
+          setDashboardError('')
+        }
+      } catch (loadError) {
+        if (active) {
+          setDashboardError(
+            loadError instanceof Error
+              ? loadError.message
+              : 'Dashboard summaries could not be loaded.',
+          )
+        }
+      } finally {
+        if (active) setDashboardLoading(false)
+      }
+    }
+
+    void loadDashboardCharts()
+    return () => {
+      active = false
+    }
+  }, [context, session])
 
   async function handleSignOut() {
     setError('')
@@ -182,6 +353,32 @@ export default function ProtectedWorkspacePage({ context }: ProtectedWorkspacePa
               {error}
             </p>
           )}
+
+          {dashboardError && (
+            <p aria-live="polite" className="rounded-md bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
+              Dashboard summaries could not be loaded: {dashboardError}
+            </p>
+          )}
+
+          {dashboardLoading ? (
+            <p aria-live="polite" className="rounded-md border border-rose-100 bg-white px-4 py-5 text-sm text-stone-600">
+              Loading role-appropriate summaries…
+            </p>
+          ) : dashboardCharts.length > 0 ? (
+            <section aria-label="Operational charts" className="grid gap-4 lg:grid-cols-2">
+              {dashboardCharts.map((chart) => (
+                chart.type === 'bar' ? (
+                  <VerticalBarChart {...chart} key={chart.title} />
+                ) : chart.type === 'pie' ? (
+                  <PieChart {...chart} key={chart.title} />
+                ) : chart.type === 'donut' ? (
+                  <DonutChart {...chart} key={chart.title} />
+                ) : (
+                  <LineChart {...chart} key={chart.title} />
+                )
+              ))}
+            </section>
+          ) : null}
 
           <section className="grid gap-4 md:grid-cols-2">
             {canManageResidents && (

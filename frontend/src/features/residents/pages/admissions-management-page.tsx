@@ -2,6 +2,7 @@ import { ArrowLeft, Check, ClipboardPlus, LoaderCircle, Pencil, Plus } from 'luc
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
 import MisLayout from '../../mis/components/mis-layout'
+import MisPageLoading from '../../mis/components/mis-page-loading'
 import {
   closeAdmission,
   createAdmission,
@@ -25,6 +26,7 @@ import {
   getAdmissionProgress,
   listRooms,
   saveAdmissionHealth,
+  uploadAdmissionDocument,
   type AdmissionProgress,
   type HealthAssessment,
   type HealthAssessmentInput,
@@ -137,9 +139,12 @@ export default function AdmissionsManagementPage() {
   const [admissionProgress, setAdmissionProgress] = useState<AdmissionProgress | null>(null)
   const [healthAssessment, setHealthAssessment] = useState<HealthAssessment | null>(null)
   const [faceDescriptor, setFaceDescriptor] = useState<number[] | null>(null)
+  const [facePortrait, setFacePortrait] = useState<File | null>(null)
+  const [facePortraitUploaded, setFacePortraitUploaded] = useState(false)
   const [faceConsent, setFaceConsent] = useState(false)
   const [faceEnrollmentSaved, setFaceEnrollmentSaved] = useState(false)
   const [qrPayload, setQrPayload] = useState('')
+  const [qrResidentNumber, setQrResidentNumber] = useState('')
   const [wizardStep, setWizardStep] = useState(0)
   const formRef = useRef<HTMLFormElement>(null)
   const [pendingClosure, setPendingClosure] = useState<AdmissionApplication | null>(null)
@@ -266,6 +271,8 @@ export default function AdmissionsManagementPage() {
     const otherCaseTypeDetail = String(formData.get('otherCaseTypeDetail') ?? '').trim() || null
     const birthDate = String(formData.get('birthDate') ?? '') || null
     const birthDateEstimated = formData.get('birthDateEstimated') === 'on'
+    const estimatedAgeText = String(formData.get('estimatedAge') ?? '').trim()
+    const estimatedAge = estimatedAgeText ? Number(estimatedAgeText) : null
 
     if (!nameStatus || !sex || !referralSource || !caseType || !careLevel) {
       setDialogError('Choose a valid value for each referral category.')
@@ -282,8 +289,13 @@ export default function AdmissionsManagementPage() {
       return null
     }
 
-    if (birthDateEstimated && !birthDate) {
-      setDialogError('Enter the estimated birth date or clear the estimated-date option.')
+    if (
+      (birthDateEstimated && !birthDate) ||
+      (Boolean(birthDate) && estimatedAge !== null) ||
+      (estimatedAge !== null &&
+        (!Number.isInteger(estimatedAge) || estimatedAge < 1 || estimatedAge > 130))
+    ) {
+      setDialogError('Enter either a birth date or an estimated age between 1 and 130.')
       return null
     }
 
@@ -298,6 +310,7 @@ export default function AdmissionsManagementPage() {
       reason: String(formData.get('reason') ?? ''),
       birthDate,
       birthDateEstimated,
+      estimatedAge,
       birthplace: String(formData.get('birthplace') ?? '').trim() || null,
       homeAddress: String(formData.get('homeAddress') ?? '').trim() || null,
       contactNumber: String(formData.get('contactNumber') ?? '').trim() || null,
@@ -346,16 +359,11 @@ export default function AdmissionsManagementPage() {
   }
 
   function readHealthAssessment(formData: FormData): HealthAssessmentInput {
-    const numberOrNull = (field: string) => {
-      const value = String(formData.get(field) ?? '')
-      return value === '' ? null : Number(value)
-    }
-
     return {
-      bloodPressure: String(formData.get('bloodPressure') ?? '').trim() || null,
-      temperatureC: numberOrNull('temperatureC'),
-      pulseBpm: numberOrNull('pulseBpm'),
-      oxygenSaturation: numberOrNull('oxygenSaturation'),
+      bloodPressure: String(formData.get('bloodPressure') ?? '').trim(),
+      temperatureC: Number(formData.get('temperatureC')),
+      pulseBpm: Number(formData.get('pulseBpm')),
+      oxygenSaturation: Number(formData.get('oxygenSaturation')),
       medicalHistory: String(formData.get('medicalHistory') ?? '').trim(),
       allergies: String(formData.get('allergies') ?? '').trim(),
       currentMedications: String(formData.get('currentMedications') ?? '').trim(),
@@ -409,7 +417,22 @@ export default function AdmissionsManagementPage() {
           return
         }
 
-        await saveAdmissionHealth(formTarget.id, readHealthAssessment(new FormData(form)))
+        const healthInput = readHealthAssessment(new FormData(form))
+        const missingHealthField = [
+          ['Blood pressure', healthInput.bloodPressure],
+          ['Medical history', healthInput.medicalHistory],
+          ['Allergies', healthInput.allergies],
+          ['Current medications', healthInput.currentMedications],
+          ['Mobility notes', healthInput.mobilityNotes],
+          ['Assessment notes', healthInput.assessmentNotes],
+        ].find(([, value]) => value.length < 2)
+
+        if (missingHealthField) {
+          setDialogError(`Complete ${missingHealthField[0].toLowerCase()}. Enter "None" when there is nothing to report.`)
+          return
+        }
+
+        await saveAdmissionHealth(formTarget.id, healthInput)
         await refreshAdmissionProgress(formTarget.id)
 
         if (session?.staff.roleKey === 'nurse') {
@@ -441,15 +464,23 @@ export default function AdmissionsManagementPage() {
           return
         }
 
-        if (!faceDescriptor || !faceConsent) {
-          setDialogError('Capture a face descriptor and record consent before continuing.')
+        if (!faceDescriptor || !facePortrait || !faceConsent) {
+          setDialogError('Capture a face descriptor and portrait, then record consent before continuing.')
           return
         }
 
+        if (!facePortraitUploaded) {
+          await uploadAdmissionDocument(formTarget.id, {
+            file: facePortrait,
+            documentType: 'profile_photo',
+            otherDetail: null,
+          })
+          setFacePortraitUploaded(true)
+        }
         await enrollAdmissionFace(formTarget.id, faceDescriptor, residentFaceModelVersion)
         setFaceEnrollmentSaved(true)
         await refreshAdmissionProgress(formTarget.id)
-        setNotice('Facial descriptor encrypted and registered.')
+        setNotice('Facial descriptor registered and portrait saved to the resident profile.')
       }
 
       setWizardStep((step) => Math.min(step + 1, 6))
@@ -507,6 +538,7 @@ export default function AdmissionsManagementPage() {
         updatedAt: now,
       })
       setQrPayload(result.resident.qrPayload)
+      setQrResidentNumber(result.resident.residentNumber)
       setWizardStep(5)
       setNotice(`Admission completed. Resident number: ${result.resident.residentNumber}`)
     } catch (error) {
@@ -551,14 +583,7 @@ export default function AdmissionsManagementPage() {
   }
 
   if (pageState === 'loading') {
-    return (
-      <main className="grid min-h-screen place-items-center bg-rose-50">
-        <div className="flex items-center gap-3 text-sm font-medium text-wine-900">
-          <LoaderCircle aria-hidden="true" className="animate-spin" size={20} />
-          Loading admissions
-        </div>
-      </main>
-    )
+    return <MisPageLoading activeItem="admissions" breadcrumbs={['Business Operations', 'Resident Management', 'Admissions']} label="Loading admissions" onSignOut={() => void handleSignOut()} session={session} />
   }
 
   if (pageState === 'forbidden' || pageState === 'error') {
@@ -958,13 +983,24 @@ export default function AdmissionsManagementPage() {
                 </select>
               </label>
               <label className="grid gap-2 text-sm font-semibold text-ink">
-                Birth date
+                Birth date (or estimated age)
                 <input
                   className="min-h-11 rounded-xl border border-stone-300 px-3 font-normal outline-none focus:border-wine-800 focus:ring-2 focus:ring-wine-800/15"
                   defaultValue={formTarget?.birthDate ?? ''}
                   max={latestAllowedBirthDate}
                   name="birthDate"
                   type="date"
+                />
+              </label>
+              <label className="grid gap-2 text-sm font-semibold text-ink">
+                Estimated age (if birth date is unknown)
+                <input
+                  className="min-h-11 rounded-xl border border-stone-300 px-3 font-normal outline-none focus:border-wine-800 focus:ring-2 focus:ring-wine-800/15"
+                  defaultValue={formTarget?.estimatedAge ?? ''}
+                  max={130}
+                  min={1}
+                  name="estimatedAge"
+                  type="number"
                 />
               </label>
               <label className="flex min-h-11 items-center gap-2 self-end pb-2 text-sm text-stone-700">
@@ -983,6 +1019,7 @@ export default function AdmissionsManagementPage() {
                   maxLength={160}
                   name="birthplace"
                 />
+                <span className="text-xs font-normal text-stone-500">Required before admitting as a resident.</span>
               </label>
               <label className="grid gap-2 text-sm font-semibold text-ink">
                 Contact number
@@ -1001,6 +1038,7 @@ export default function AdmissionsManagementPage() {
                   maxLength={500}
                   name="homeAddress"
                 />
+                <span className="text-xs font-normal text-stone-500">Required before admitting as a resident.</span>
               </label>
               <label className="grid gap-2 text-sm font-semibold text-ink">
                 Emergency contact name
@@ -1168,13 +1206,16 @@ export default function AdmissionsManagementPage() {
                   </p>
                 ) : (
                   <>
+                    <p className="text-xs text-stone-600 sm:col-span-2">All assessment fields are required. Enter “None” when there is no history, allergy, medication, or mobility note to record.</p>
                     <label className="grid gap-2 text-sm font-semibold text-ink">
                       Blood pressure
                       <input
                         className="min-h-11 rounded-xl border border-stone-300 px-3 font-normal"
                         defaultValue={healthAssessment?.bloodPressure ?? ''}
                         maxLength={20}
+                        minLength={2}
                         name="bloodPressure"
+                        required
                       />
                     </label>
                     <label className="grid gap-2 text-sm font-semibold text-ink">
@@ -1185,6 +1226,7 @@ export default function AdmissionsManagementPage() {
                         max={45}
                         min={25}
                         name="temperatureC"
+                        required
                         step="0.1"
                         type="number"
                       />
@@ -1197,6 +1239,7 @@ export default function AdmissionsManagementPage() {
                         max={250}
                         min={20}
                         name="pulseBpm"
+                        required
                         type="number"
                       />
                     </label>
@@ -1208,24 +1251,25 @@ export default function AdmissionsManagementPage() {
                         max={100}
                         min={50}
                         name="oxygenSaturation"
+                        required
                         type="number"
                       />
                     </label>
                     <label className="grid gap-2 text-sm font-semibold text-ink">
                       Medical history
-                      <textarea className="min-h-20 rounded-xl border border-stone-300 px-3 py-2 font-normal" defaultValue={healthAssessment?.medicalHistory ?? ''} maxLength={4000} name="medicalHistory" />
+                      <textarea className="min-h-20 rounded-xl border border-stone-300 px-3 py-2 font-normal" defaultValue={healthAssessment?.medicalHistory ?? ''} maxLength={4000} minLength={2} name="medicalHistory" required />
                     </label>
                     <label className="grid gap-2 text-sm font-semibold text-ink">
                       Allergies
-                      <textarea className="min-h-20 rounded-xl border border-stone-300 px-3 py-2 font-normal" defaultValue={healthAssessment?.allergies ?? ''} maxLength={2000} name="allergies" />
+                      <textarea className="min-h-20 rounded-xl border border-stone-300 px-3 py-2 font-normal" defaultValue={healthAssessment?.allergies ?? ''} maxLength={2000} minLength={2} name="allergies" required />
                     </label>
                     <label className="grid gap-2 text-sm font-semibold text-ink">
                       Current medications
-                      <textarea className="min-h-20 rounded-xl border border-stone-300 px-3 py-2 font-normal" defaultValue={healthAssessment?.currentMedications ?? ''} maxLength={2000} name="currentMedications" />
+                      <textarea className="min-h-20 rounded-xl border border-stone-300 px-3 py-2 font-normal" defaultValue={healthAssessment?.currentMedications ?? ''} maxLength={2000} minLength={2} name="currentMedications" required />
                     </label>
                     <label className="grid gap-2 text-sm font-semibold text-ink">
                       Mobility notes
-                      <textarea className="min-h-20 rounded-xl border border-stone-300 px-3 py-2 font-normal" defaultValue={healthAssessment?.mobilityNotes ?? ''} maxLength={2000} name="mobilityNotes" />
+                      <textarea className="min-h-20 rounded-xl border border-stone-300 px-3 py-2 font-normal" defaultValue={healthAssessment?.mobilityNotes ?? ''} maxLength={2000} minLength={2} name="mobilityNotes" required />
                     </label>
                     <label className="grid gap-2 text-sm font-semibold text-ink sm:col-span-2">
                       Assessment notes
@@ -1295,8 +1339,8 @@ export default function AdmissionsManagementPage() {
                   />
                   <span>
                     The resident or authorized representative consents to storing an encrypted facial
-                    descriptor for identification. Processing occurs in this browser; no camera image
-                    is uploaded.
+                    descriptor for identification and a cropped portrait as a private profile photo.
+                    Face processing occurs in this browser.
                   </span>
                 </label>
                 <FaceCapture
@@ -1304,6 +1348,10 @@ export default function AdmissionsManagementPage() {
                   onDescriptor={(descriptor) => {
                     setFaceDescriptor(descriptor)
                     setFaceEnrollmentSaved(false)
+                  }}
+                  onPortrait={(portrait) => {
+                    setFacePortrait(portrait)
+                    setFacePortraitUploaded(false)
                   }}
                 />
                 {faceEnrollmentSaved && (
@@ -1319,7 +1367,7 @@ export default function AdmissionsManagementPage() {
                 <legend className="mb-1 text-sm font-bold text-wine-900">6. QR wristband</legend>
                 {qrPayload ? (
                   <div className="grid justify-items-start gap-3">
-                    <QrCodeDisplay payload={qrPayload} />
+                    <QrCodeDisplay payload={qrPayload} residentLabel={qrResidentNumber} />
                     <p className="max-w-xl text-sm leading-6 text-amber-900">
                       This credential contains no name or medical information. It is shown once; print
                       it securely and attach it to the resident’s wristband.

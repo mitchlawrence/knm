@@ -2,7 +2,6 @@ import {
   Boxes,
   CalendarClock,
   ClipboardList,
-  LoaderCircle,
   PackagePlus,
   Pencil,
   Plus,
@@ -13,6 +12,8 @@ import {
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
 import MisLayout from '../../mis/components/mis-layout'
+import MisPageLoading from '../../mis/components/mis-page-loading'
+import { DonutChart } from '../../mis/components/data-visualizations'
 import {
   createMeasurementUnit,
   createSupplyCategory,
@@ -729,7 +730,7 @@ export default function SupplyInventoryPage() {
   const currentLabel = pageLinks.find((link) => link.view === view)?.label ?? 'Overview'
 
   if (pageState === 'loading') {
-    return <main className="grid min-h-screen place-items-center bg-rose-50"><LoaderCircle className="animate-spin text-wine-900" /></main>
+    return <MisPageLoading activeItem="supply-inventory" breadcrumbs={['Business Operations', 'Inventory Management']} label="Loading supply inventory" onSignOut={() => void signOutFromInventory()} session={session} />
   }
 
   if (pageState === 'forbidden') {
@@ -771,6 +772,14 @@ export default function SupplyInventoryPage() {
                 {dashboard.categories.map((category) => <a className="rounded-lg border border-rose-100 p-4 transition hover:border-wine-900 hover:bg-rose-50/50" href={`/mis/inventory/items?category=${encodeURIComponent(category.categoryKey)}`} key={category.categoryKey}><strong className="block text-sm">{category.category}</strong><span className="mt-2 block text-2xl font-bold text-wine-900">{category.itemCount}</span><span className="text-xs text-stone-500">active items</span></a>)}
               </div>
             </section>
+            <DonutChart
+              description="Number of active supply records in each separate category."
+              items={dashboard.categories.map((category) => ({
+                label: category.category,
+                value: category.itemCount,
+              }))}
+              title="Active supplies by category"
+            />
             <div className="grid gap-5 xl:grid-cols-2">
               <section className="overflow-hidden rounded-lg border border-rose-100 bg-white">
                 <header className="flex items-center justify-between border-b border-rose-100 px-4 py-3"><h2 className="font-semibold">Stock requiring attention</h2><a className="text-xs font-semibold text-wine-900" href="/mis/inventory/items">All supplies</a></header>

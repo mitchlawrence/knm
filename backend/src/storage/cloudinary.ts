@@ -78,6 +78,30 @@ export async function deleteAuthenticatedFile(
   })
 }
 
+export async function isAuthenticatedFileAvailable(
+  publicId: string,
+  resourceType: 'image' | 'raw',
+) {
+  try {
+    await configureCloudinary().api.resource(publicId, {
+      resource_type: resourceType,
+      type: 'authenticated',
+    })
+    return true
+  } catch (error) {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'http_code' in error &&
+      error.http_code === 404
+    ) {
+      return false
+    }
+
+    throw error
+  }
+}
+
 export function getAuthenticatedDownloadUrl(
   publicId: string,
   format: string,

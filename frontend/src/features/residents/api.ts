@@ -25,6 +25,7 @@ export interface ResidentRecord {
   sex: ResidentRecordSex
   birthDate: string | null
   birthDateEstimated: boolean
+  estimatedAge: number | null
   birthplace: string | null
   homeAddress: string | null
   contactNumber: string | null
@@ -52,8 +53,9 @@ export interface ResidentInput {
   sex: ResidentSex
   birthDate: string | null
   birthDateEstimated: boolean
-  birthplace: string | null
-  homeAddress: string | null
+  estimatedAge: number | null
+  birthplace: string
+  homeAddress: string
   contactNumber: string | null
   emergencyContactName: string | null
   emergencyContactRelationship: string | null

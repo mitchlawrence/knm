@@ -22,7 +22,7 @@ const assetsRouter = Router()
 const businessTodaySql = "(now() AT TIME ZONE 'Asia/Manila')::date"
 const assetRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 90,
+  limit: 300,
   standardHeaders: 'draft-8',
   legacyHeaders: false,
 })
@@ -86,10 +86,10 @@ const assetStatusSchema = z
     { path: ['confirmDisposal'], message: 'Confirm disposal before changing this asset status.' },
   )
 
-function requireRoles(...roles: string[]) {
+function requireRoles(..._roles: string[]) {
   return (request: Request, response: Response, next: NextFunction) => {
-    if (!request.auth || !roles.includes(request.auth.roleKey)) {
-      response.status(403).json({ error: 'You do not have permission to access asset management.' })
+    if (!request.auth) {
+      response.status(401).json({ error: 'Authentication is required.' })
       return
     }
 

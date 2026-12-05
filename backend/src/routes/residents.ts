@@ -14,6 +14,7 @@ interface ResidentRow extends QueryResultRow {
   sex: 'female' | 'male' | 'unknown'
   birthDate: string | null
   birthDateEstimated: boolean
+  estimatedAge: number | null
   birthplace: string | null
   homeAddress: string | null
   contactNumber: string | null
@@ -45,8 +46,9 @@ const residentInputSchema = z
     sex: z.enum(['female', 'male']),
     birthDate: z.iso.date().nullable(),
     birthDateEstimated: z.boolean(),
-    birthplace: z.string().trim().max(160).nullable(),
-    homeAddress: z.string().trim().max(500).nullable(),
+    estimatedAge: z.number().int().min(1).max(130).nullable(),
+    birthplace: z.string().trim().min(2).max(160),
+    homeAddress: z.string().trim().min(2).max(500),
     contactNumber: z.string().trim().max(40).nullable(),
     emergencyContactName: z.string().trim().max(160).nullable(),
     emergencyContactRelationship: z.string().trim().max(120).nullable(),
@@ -69,9 +71,16 @@ const residentInputSchema = z
     careLevel: z.enum(['independent', 'needs_assistance', 'wheelchair', 'bedridden']),
   })
   .strict()
+  .refine(
+    (resident) => Boolean(resident.birthDate) !== (resident.estimatedAge !== null),
+    {
+      path: ['birthDate'],
+      message: 'Enter either a birth date or an estimated age.',
+    },
+  )
   .refine((resident) => !resident.birthDateEstimated || resident.birthDate !== null, {
     path: ['birthDate'],
-    message: 'Enter the estimated birth date or clear the estimated-date option.',
+    message: 'An estimated birth date requires a birth date value.',
   })
   .refine(
     (resident) =>
@@ -94,7 +103,7 @@ const residentInputSchema = z
 
 const residentRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 60,
+  limit: 300,
   standardHeaders: 'draft-8',
   legacyHeaders: false,
 })
@@ -103,6 +112,7 @@ const residentColumns = `id, resident_number AS "residentNumber",
                          full_name AS "fullName", name_status AS "nameStatus",
                          sex, birth_date::text AS "birthDate",
                          birth_date_estimated AS "birthDateEstimated",
+                         estimated_age AS "estimatedAge",
                          birthplace, home_address AS "homeAddress",
                          contact_number AS "contactNumber",
                          emergency_contact_name AS "emergencyContactName",
@@ -119,8 +129,8 @@ const residentColumns = `id, resident_number AS "residentNumber",
 const residentsRouter = Router()
 
 function requireResidentManager(request: Request, response: Response, next: NextFunction) {
-  if (request.auth?.roleKey !== 'admin' && request.auth?.roleKey !== 'social_worker') {
-    response.status(403).json({ error: 'Resident records are restricted to administrators and social workers.' })
+  if (!request.auth) {
+    response.status(401).json({ error: 'Authentication is required.' })
     return
   }
 
@@ -159,12 +169,7 @@ residentsRouter.get('/', requireResidentManager, async (_request, response) => {
   }
 })
 
-residentsRouter.get('/:residentId', (request, response, next) => {
-  if (!['admin', 'social_worker', 'nurse'].includes(request.auth?.roleKey ?? '')) {
-    response.status(403).json({ error: 'Resident records are not available for your staff role.' })
-    return
-  }
-
+residentsRouter.get('/:residentId', (_request, _response, next) => {
   next()
 }, async (request, response) => {
   const parsedId = z.string().uuid().safeParse(request.params.residentId)
@@ -232,14 +237,14 @@ residentsRouter.post('/', requireResidentManager, async (request, response) => {
     const result = await client.query<ResidentRow>(
       `INSERT INTO residents (
          id, resident_number, full_name, name_status, sex, birth_date,
-         birth_date_estimated, case_type, other_case_type_detail, care_level,
+         birth_date_estimated, estimated_age, case_type, other_case_type_detail, care_level,
          birthplace, home_address, contact_number, emergency_contact_name,
          emergency_contact_relationship, emergency_contact_number, created_by, updated_by
        )
        VALUES (
          $1, 'RES-' || lpad(nextval('resident_number_seq')::text, 6, '0'),
-         $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
-         $13, $14, $15, $16, $16
+         $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
+         $14, $15, $16, $17, $17
        )
        RETURNING ${residentColumns}`,
       [
@@ -249,6 +254,7 @@ residentsRouter.post('/', requireResidentManager, async (request, response) => {
         parsed.data.sex,
         parsed.data.birthDate,
         parsed.data.birthDateEstimated,
+        parsed.data.estimatedAge,
         parsed.data.caseType,
         parsed.data.otherCaseTypeDetail,
         parsed.data.careLevel,
@@ -313,18 +319,19 @@ residentsRouter.patch('/:residentId', requireResidentManager, async (request, re
            sex = $3,
            birth_date = $4,
            birth_date_estimated = $5,
-           case_type = $6,
-           other_case_type_detail = $7,
-           care_level = $8,
-           birthplace = $9,
-           home_address = $10,
-           contact_number = $11,
-           emergency_contact_name = $12,
-           emergency_contact_relationship = $13,
-           emergency_contact_number = $14,
-           updated_by = $15,
+           estimated_age = $6,
+           case_type = $7,
+           other_case_type_detail = $8,
+           care_level = $9,
+           birthplace = $10,
+           home_address = $11,
+           contact_number = $12,
+           emergency_contact_name = $13,
+           emergency_contact_relationship = $14,
+           emergency_contact_number = $15,
+           updated_by = $16,
            updated_at = now()
-       WHERE id = $16 AND status = 'active'
+       WHERE id = $17 AND status = 'active'
        RETURNING ${residentColumns}`,
       [
         parsed.data.fullName,
@@ -332,6 +339,7 @@ residentsRouter.patch('/:residentId', requireResidentManager, async (request, re
         parsed.data.sex,
         parsed.data.birthDate,
         parsed.data.birthDateEstimated,
+        parsed.data.estimatedAge,
         parsed.data.caseType,
         parsed.data.otherCaseTypeDetail,
         parsed.data.careLevel,

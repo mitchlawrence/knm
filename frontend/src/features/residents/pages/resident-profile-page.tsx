@@ -2,6 +2,7 @@ import { ArrowLeft, LoaderCircle, Plus, UserRound } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
 import MisLayout from '../../mis/components/mis-layout'
+import MisPageLoading from '../../mis/components/mis-page-loading'
 import { getResident, type ResidentRecord } from '../api'
 import FaceCapture, { residentFaceModelVersion } from '../components/face-capture'
 import QrCodeDisplay from '../components/qr-code-display'
@@ -94,9 +95,9 @@ function displayDateTime(value: string) {
   })
 }
 
-function calculateAge(birthDate: string | null) {
+function calculateAge(birthDate: string | null, estimatedAge: number | null) {
   if (!birthDate) {
-    return null
+    return estimatedAge
   }
 
   const [year, month, day] = birthDate.split('-').map(Number)
@@ -142,6 +143,9 @@ export default function ResidentProfilePage() {
   const [caseCategory, setCaseCategory] = useState<ResidentCaseRecord['category']>('investigation')
   const [documentType, setDocumentType] = useState<ResidentDocument['documentType']>('identification')
   const [faceDescriptor, setFaceDescriptor] = useState<number[] | null>(null)
+  const [facePortrait, setFacePortrait] = useState<File | null>(null)
+  const [facePortraitUploaded, setFacePortraitUploaded] = useState(false)
+  const [profilePhotoUrl, setProfilePhotoUrl] = useState('')
   const [faceConsent, setFaceConsent] = useState(false)
   const [qrPayload, setQrPayload] = useState('')
   const [selectedRoomId, setSelectedRoomId] = useState('')
@@ -199,6 +203,45 @@ export default function ResidentProfilePage() {
       active = false
     }
   }, [residentId])
+
+  const activeResidentId = resident?.id ?? ''
+
+  useEffect(() => {
+    if (!activeResidentId) return
+    const residentKey = activeResidentId
+    let active = true
+
+    async function loadProfilePhoto() {
+      try {
+        const residentDocuments = await getResidentDocuments(residentKey)
+        const photo = residentDocuments.find(
+          (document) => document.documentType === 'profile_photo' && document.fileAvailable,
+        )
+        if (photo) {
+          const url = await getResidentDocumentDownloadUrl(photo.id, true)
+          if (active) setProfilePhotoUrl(url)
+        } else if (active) {
+          setProfilePhotoUrl('')
+        }
+      } catch (error) {
+        if (active) {
+          setTabError(error instanceof Error ? error.message : 'The resident profile photo could not be loaded.')
+        }
+      }
+    }
+
+    void loadProfilePhoto()
+    return () => {
+      active = false
+    }
+  }, [activeResidentId])
+
+  useEffect(
+    () => () => {
+      if (profilePhotoUrl.startsWith('blob:')) URL.revokeObjectURL(profilePhotoUrl)
+    },
+    [profilePhotoUrl],
+  )
 
   useEffect(() => {
     const activeResidentId = resident?.id
@@ -356,24 +399,36 @@ export default function ResidentProfilePage() {
     if (!resident) return
     const form = event.currentTarget
     const formData = new FormData(form)
-    const numberOrNull = (field: string) => {
-      const value = String(formData.get(field) ?? '')
-      return value ? Number(value) : null
+    const assessmentNotes = String(formData.get('assessmentNotes') ?? '').trim()
+    const requiredTextFields = [
+      ['Blood pressure', String(formData.get('bloodPressure') ?? '').trim()],
+      ['Medical history', String(formData.get('medicalHistory') ?? '').trim()],
+      ['Allergies', String(formData.get('allergies') ?? '').trim()],
+      ['Current medications', String(formData.get('currentMedications') ?? '').trim()],
+      ['Mobility notes', String(formData.get('mobilityNotes') ?? '').trim()],
+      ['Assessment notes', assessmentNotes],
+    ]
+    const missingField = requiredTextFields.find(([, value]) => value.length < 2)
+
+    if (missingField) {
+      setTabError(`Complete ${missingField[0].toLowerCase()}. Enter "None" when there is nothing to report.`)
+      return
     }
+
     setIsSaving(true)
     setTabError('')
 
     try {
       await createResidentHealthAssessment(resident.id, {
-        bloodPressure: String(formData.get('bloodPressure') ?? '').trim() || null,
-        temperatureC: numberOrNull('temperatureC'),
-        pulseBpm: numberOrNull('pulseBpm'),
-        oxygenSaturation: numberOrNull('oxygenSaturation'),
+        bloodPressure: String(formData.get('bloodPressure') ?? '').trim(),
+        temperatureC: Number(formData.get('temperatureC')),
+        pulseBpm: Number(formData.get('pulseBpm')),
+        oxygenSaturation: Number(formData.get('oxygenSaturation')),
         medicalHistory: String(formData.get('medicalHistory') ?? ''),
         allergies: String(formData.get('allergies') ?? ''),
         currentMedications: String(formData.get('currentMedications') ?? ''),
         mobilityNotes: String(formData.get('mobilityNotes') ?? ''),
-        assessmentNotes: String(formData.get('assessmentNotes') ?? ''),
+        assessmentNotes,
       })
       setHealthAssessments(await getResidentHealthAssessments(resident.id))
       form.reset()
@@ -498,19 +553,28 @@ export default function ResidentProfilePage() {
   }
 
   async function handleEnrollFace() {
-    if (!resident || !faceDescriptor || !faceConsent) {
-      setTabError('Capture a face descriptor and record consent before continuing.')
+    if (!resident || !faceDescriptor || !facePortrait || !faceConsent) {
+      setTabError('Capture a face descriptor and portrait, then record consent before continuing.')
       return
     }
     setIsSaving(true)
     setTabError('')
 
     try {
+      if (!facePortraitUploaded) {
+        await uploadResidentDocument(resident.id, {
+          file: facePortrait,
+          documentType: 'profile_photo',
+          otherDetail: null,
+        })
+        setFacePortraitUploaded(true)
+        setProfilePhotoUrl(URL.createObjectURL(facePortrait))
+      }
       await enrollResidentFace(resident.id, faceDescriptor, residentFaceModelVersion)
       setBiometrics(await getResidentBiometricStatus(resident.id))
       setFaceDescriptor(null)
       setFaceConsent(false)
-      setNotice('Facial descriptor encrypted and registered.')
+      setNotice('Facial descriptor registered and portrait saved to the resident profile.')
     } catch (error) {
       setTabError(error instanceof Error ? error.message : 'Facial registration could not be saved.')
     } finally {
@@ -554,14 +618,7 @@ export default function ResidentProfilePage() {
   }
 
   if (pageState === 'loading') {
-    return (
-      <main className="grid min-h-screen place-items-center bg-rose-50">
-        <div className="flex items-center gap-3 text-sm font-medium text-wine-900">
-          <LoaderCircle aria-hidden="true" className="animate-spin" size={20} />
-          Loading resident profile
-        </div>
-      </main>
-    )
+    return <MisPageLoading activeItem="residents" breadcrumbs={['Business Operations', 'Resident Management', 'Residents']} label="Loading resident profile" onSignOut={() => void handleSignOut()} session={session} />
   }
 
   if (pageState !== 'ready' || !resident || !session) {
@@ -585,7 +642,7 @@ export default function ResidentProfilePage() {
     )
   }
 
-  const age = calculateAge(resident.birthDate)
+  const age = calculateAge(resident.birthDate, resident.estimatedAge)
   const currentRoom = roomHistory.find((assignment) => assignment.releasedAt === null)
 
   return (
@@ -603,16 +660,27 @@ export default function ResidentProfilePage() {
           </a>
           <div className="flex flex-wrap items-start justify-between gap-5 rounded-lg border border-[#f1dddd] bg-white p-5">
             <div className="flex items-center gap-4">
-              <div className="grid h-16 w-16 place-items-center rounded-full bg-[#f7e8ee] text-wine-900">
-                <UserRound aria-hidden="true" size={30} />
-              </div>
+              {profilePhotoUrl ? (
+                <img
+                  alt={`Profile portrait of ${resident.fullName}`}
+                  className="h-16 w-16 rounded-full object-cover"
+                  onError={() => setProfilePhotoUrl('')}
+                  src={profilePhotoUrl}
+                />
+              ) : (
+                <div className="grid h-16 w-16 place-items-center rounded-full bg-[#f7e8ee] text-wine-900">
+                  <UserRound aria-hidden="true" size={30} />
+                </div>
+              )}
               <div>
                 <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#9b1850]">
                   {resident.residentNumber}
                 </p>
                 <h1 className="mt-1 text-2xl font-bold text-ink">{resident.fullName}</h1>
                 <p className="mt-1 text-sm text-stone-600">
-                  {age === null ? 'Age not recorded' : `${resident.birthDateEstimated ? '~' : ''}${age} years`}
+                  {age === null
+                    ? 'Age not recorded'
+                    : `${resident.estimatedAge !== null || resident.birthDateEstimated ? '~' : ''}${age} years`}
                   {' · '}
                   {resident.sex === 'unknown' ? 'Sex not recorded' : resident.sex}
                 </p>
@@ -655,7 +723,16 @@ export default function ResidentProfilePage() {
               <section className="rounded-lg border border-[#f1dddd] bg-white p-5">
                 <h2 className="font-bold text-ink">Personal information</h2>
                 <dl className="mt-4 grid gap-4 sm:grid-cols-2">
-                  <Info label="Birth date" value={`${resident.birthDateEstimated ? 'Estimated · ' : ''}${displayDate(resident.birthDate)}`} />
+                  <Info
+                    label={resident.birthDate ? 'Birth date' : 'Estimated age'}
+                    value={
+                      resident.birthDate
+                        ? `${resident.birthDateEstimated ? 'Estimated · ' : ''}${displayDate(resident.birthDate)}`
+                        : resident.estimatedAge !== null
+                          ? `~${resident.estimatedAge} years`
+                          : 'Not recorded'
+                    }
+                  />
                   <Info label="Birthplace" value={resident.birthplace || 'Not recorded'} />
                   <Info label="Name status" value={resident.nameStatus.replaceAll('_', ' ')} />
                   <Info label="Case type" value={resident.caseType === 'other' ? resident.otherCaseTypeDetail ?? 'Other' : resident.caseType.replaceAll('_', ' ')} />
@@ -809,14 +886,15 @@ export default function ResidentProfilePage() {
                 {resident.status === 'active' && (
                   <form className="mt-5 grid gap-3 border-t border-stone-100 pt-4 sm:grid-cols-2" onSubmit={(event) => void handleCreateHealthAssessment(event)}>
                     <h3 className="text-sm font-bold text-ink sm:col-span-2">Record nurse assessment</h3>
-                    <label className="grid gap-2 text-sm font-semibold text-ink">Blood pressure<input className="min-h-10 rounded-md border border-stone-300 px-3 font-normal" maxLength={20} name="bloodPressure" /></label>
-                    <label className="grid gap-2 text-sm font-semibold text-ink">Temperature °C<input className="min-h-10 rounded-md border border-stone-300 px-3 font-normal" max={45} min={25} name="temperatureC" step="0.1" type="number" /></label>
-                    <label className="grid gap-2 text-sm font-semibold text-ink">Pulse bpm<input className="min-h-10 rounded-md border border-stone-300 px-3 font-normal" max={250} min={20} name="pulseBpm" type="number" /></label>
-                    <label className="grid gap-2 text-sm font-semibold text-ink">Oxygen saturation %<input className="min-h-10 rounded-md border border-stone-300 px-3 font-normal" max={100} min={50} name="oxygenSaturation" type="number" /></label>
-                    <label className="grid gap-2 text-sm font-semibold text-ink">Medical history<textarea className="min-h-20 rounded-md border border-stone-300 px-3 py-2 font-normal" maxLength={4000} name="medicalHistory" /></label>
-                    <label className="grid gap-2 text-sm font-semibold text-ink">Allergies<textarea className="min-h-20 rounded-md border border-stone-300 px-3 py-2 font-normal" maxLength={2000} name="allergies" /></label>
-                    <label className="grid gap-2 text-sm font-semibold text-ink">Current medications<textarea className="min-h-20 rounded-md border border-stone-300 px-3 py-2 font-normal" maxLength={2000} name="currentMedications" /></label>
-                    <label className="grid gap-2 text-sm font-semibold text-ink">Mobility notes<textarea className="min-h-20 rounded-md border border-stone-300 px-3 py-2 font-normal" maxLength={2000} name="mobilityNotes" /></label>
+                    <p className="text-xs text-stone-600 sm:col-span-2">All assessment fields are required. Enter “None” when there is no history, allergy, medication, or mobility note to record.</p>
+                    <label className="grid gap-2 text-sm font-semibold text-ink">Blood pressure<input className="min-h-10 rounded-md border border-stone-300 px-3 font-normal" maxLength={20} minLength={2} name="bloodPressure" required /></label>
+                    <label className="grid gap-2 text-sm font-semibold text-ink">Temperature °C<input className="min-h-10 rounded-md border border-stone-300 px-3 font-normal" max={45} min={25} name="temperatureC" required step="0.1" type="number" /></label>
+                    <label className="grid gap-2 text-sm font-semibold text-ink">Pulse bpm<input className="min-h-10 rounded-md border border-stone-300 px-3 font-normal" max={250} min={20} name="pulseBpm" required type="number" /></label>
+                    <label className="grid gap-2 text-sm font-semibold text-ink">Oxygen saturation %<input className="min-h-10 rounded-md border border-stone-300 px-3 font-normal" max={100} min={50} name="oxygenSaturation" required type="number" /></label>
+                    <label className="grid gap-2 text-sm font-semibold text-ink">Medical history<textarea className="min-h-20 rounded-md border border-stone-300 px-3 py-2 font-normal" maxLength={4000} minLength={2} name="medicalHistory" required /></label>
+                    <label className="grid gap-2 text-sm font-semibold text-ink">Allergies<textarea className="min-h-20 rounded-md border border-stone-300 px-3 py-2 font-normal" maxLength={2000} minLength={2} name="allergies" required /></label>
+                    <label className="grid gap-2 text-sm font-semibold text-ink">Current medications<textarea className="min-h-20 rounded-md border border-stone-300 px-3 py-2 font-normal" maxLength={2000} minLength={2} name="currentMedications" required /></label>
+                    <label className="grid gap-2 text-sm font-semibold text-ink">Mobility notes<textarea className="min-h-20 rounded-md border border-stone-300 px-3 py-2 font-normal" maxLength={2000} minLength={2} name="mobilityNotes" required /></label>
                     <label className="grid gap-2 text-sm font-semibold text-ink sm:col-span-2">Assessment notes<textarea className="min-h-24 rounded-md border border-stone-300 px-3 py-2 font-normal" maxLength={4000} minLength={2} name="assessmentNotes" required /></label>
                     <button className="min-h-10 rounded-md bg-[#78002f] px-4 text-sm font-semibold text-white disabled:opacity-60 sm:col-span-2" disabled={isSaving} type="submit">Save assessment</button>
                   </form>
@@ -905,7 +983,7 @@ export default function ResidentProfilePage() {
                 </form>
               )}
               <div className="mt-5 divide-y divide-stone-100">
-                {documents.map((document) => <div className="flex flex-wrap items-center justify-between gap-3 py-3" key={document.id}><div><p className="font-semibold text-ink">{document.fileName}</p><p className="mt-1 text-xs text-stone-600">{document.documentType === 'other' ? document.otherDetail : document.documentType.replaceAll('_', ' ')} · {Math.ceil(document.fileSizeBytes / 1024)} KB · {displayDateTime(document.uploadedAt)}</p></div><button className="min-h-9 rounded-md border border-[#dfcccc] px-3 text-sm font-semibold text-stone-700" onClick={() => void handleDownload(document)} type="button">Open</button></div>)}
+                {documents.map((document) => <div className="flex flex-wrap items-center justify-between gap-3 py-3" key={document.id}><div><p className="font-semibold text-ink">{document.fileName}</p><p className="mt-1 text-xs text-stone-600">{document.documentType === 'other' ? document.otherDetail : document.documentType.replaceAll('_', ' ')} · {Math.ceil(document.fileSizeBytes / 1024)} KB · {displayDateTime(document.uploadedAt)}</p></div>{document.fileAvailable ? <button className="min-h-9 rounded-md border border-[#dfcccc] px-3 text-sm font-semibold text-stone-700" onClick={() => void handleDownload(document)} type="button">Open</button> : <span className="min-h-9 rounded-md border border-[#dfcccc] px-3 py-1.5 text-sm font-semibold text-stone-500">Deleted</span>}</div>)}
                 {documents.length === 0 && <p className="py-4 text-sm text-stone-600">No documents uploaded.</p>}
               </div>
             </section>
@@ -924,10 +1002,20 @@ export default function ResidentProfilePage() {
                   <div className="mt-4 space-y-4">
                     <label className="flex items-start gap-3 text-sm leading-6 text-stone-700">
                       <input checked={faceConsent} className="mt-1" onChange={(event) => setFaceConsent(event.currentTarget.checked)} type="checkbox" />
-                      <span>The resident or authorized representative consents to an encrypted facial descriptor for identification. The camera image remains in this browser.</span>
+                      <span>The resident or authorized representative consents to an encrypted facial descriptor for identification and a cropped portrait as a private profile photo. Face processing occurs in this browser.</span>
                     </label>
-                    <FaceCapture disabled={!faceConsent || isSaving} onDescriptor={setFaceDescriptor} />
-                    <button className="min-h-10 rounded-md bg-[#78002f] px-4 text-sm font-semibold text-white disabled:opacity-60" disabled={isSaving || !faceDescriptor || !faceConsent} onClick={() => void handleEnrollFace()} type="button">Register facial descriptor</button>
+                    <FaceCapture
+                      disabled={!faceConsent || isSaving}
+                      onDescriptor={setFaceDescriptor}
+                      onPortrait={(portrait) => {
+                        setFacePortrait(portrait)
+                        setFacePortraitUploaded(false)
+                      }}
+                    />
+                    <button className="inline-flex min-h-10 items-center gap-2 rounded-md bg-[#78002f] px-4 text-sm font-semibold text-white disabled:opacity-60" disabled={isSaving || !faceDescriptor || !faceConsent} onClick={() => void handleEnrollFace()} type="button">
+                      {isSaving && <LoaderCircle aria-hidden="true" className="animate-spin" size={16} />}
+                      {isSaving ? 'Uploading portrait and registering face…' : 'Register facial descriptor'}
+                    </button>
                   </div>
                 )}
               </section>
@@ -940,7 +1028,7 @@ export default function ResidentProfilePage() {
                   <div className="mt-4 space-y-4">
                     <p className="text-sm leading-6 text-stone-600">The QR contains only a random opaque credential. Reissuing it invalidates the previously printed wristband.</p>
                     <button className="min-h-10 rounded-md border border-[#dfcccc] px-4 text-sm font-semibold text-stone-700 disabled:opacity-60" disabled={isSaving} onClick={() => void handleIssueQr()} type="button">{biometrics?.qrIssued ? 'Reissue QR wristband' : 'Issue QR wristband'}</button>
-                    {qrPayload && <div className="space-y-2"><QrCodeDisplay payload={qrPayload} /><p className="text-xs text-amber-900">Shown once only. Print and store securely.</p></div>}
+                    {qrPayload && <div className="space-y-2"><QrCodeDisplay payload={qrPayload} residentLabel={resident.residentNumber} /><p className="text-xs text-amber-900">Shown once only. Download or print the code now and store it securely.</p></div>}
                   </div>
                 )}
               </section>

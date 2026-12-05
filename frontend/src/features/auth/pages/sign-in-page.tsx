@@ -4,6 +4,7 @@ import logo from '../../../assets/logo.png'
 import visitPhoto from '../../../assets/family-visit-group.jpg'
 import {
   authApiUrl,
+  readableErrorResponse,
   restoreAuthSession,
   signOut,
   type AccessContext,
@@ -76,7 +77,9 @@ export default function SignInPage({ context }: SignInPageProps) {
         }),
       })
 
-      const result = (await response.json()) as AuthResponse & { error?: string }
+      const result = (await readableErrorResponse(response).json()) as AuthResponse & {
+        error?: string
+      }
 
       if (!response.ok) {
         setError(result.error ?? 'We could not sign you in. Please try again.')

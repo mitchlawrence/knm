@@ -19,6 +19,11 @@ const ResidentIdentificationPage = lazy(
 const MaintenancePage = lazy(() => import('./features/maintenance/pages/maintenance-page'))
 const SupplyInventoryPage = lazy(() => import('./features/inventory/pages/supply-inventory-page'))
 const AssetManagementPage = lazy(() => import('./features/inventory/pages/asset-management-page'))
+const DonationsIncomePage = lazy(() => import('./features/mis/pages/donations-income-page'))
+const OutdoorLogsPage = lazy(() => import('./features/mis/pages/outdoor-logs-page'))
+const DatabaseManagementPage = lazy(() => import('./features/mis/pages/database-management-page'))
+const ActivityLogsPage = lazy(() => import('./features/mis/pages/activity-logs-page'))
+const ReportsPage = lazy(() => import('./features/mis/pages/reports-page'))
 
 function PageLoading({ label }: { label: string }) {
   return <main className="grid min-h-screen place-items-center bg-rose-50 text-sm text-wine-900">Loading {label}</main>
@@ -73,6 +78,26 @@ export default function App() {
 
   if (path.startsWith('/mis/assets')) {
     return <Suspense fallback={<PageLoading label="asset management" />}><AssetManagementPage /></Suspense>
+  }
+
+  if (path === '/mis/donations') {
+    return <Suspense fallback={<PageLoading label="donations and income" />}><DonationsIncomePage /></Suspense>
+  }
+
+  if (path === '/mis/outdoor-logs') {
+    return <Suspense fallback={<PageLoading label="outdoor movement logs" />}><OutdoorLogsPage /></Suspense>
+  }
+
+  if (path === '/mis/database') {
+    return <Suspense fallback={<PageLoading label="database management" />}><DatabaseManagementPage /></Suspense>
+  }
+
+  if (path === '/mis/activity') {
+    return <Suspense fallback={<PageLoading label="activity logs" />}><ActivityLogsPage /></Suspense>
+  }
+
+  if (path === '/mis/reports') {
+    return <Suspense fallback={<PageLoading label="reports" />}><ReportsPage /></Suspense>
   }
 
   if (path === '/mis/rooms' || /^\/mis\/rooms\/[^/]+$/.test(path)) {

@@ -1,5 +1,6 @@
 import {
   Activity,
+  BarChart3,
   BedDouble,
   ChevronDown,
   ChevronRight,
@@ -13,9 +14,9 @@ import {
   Wrench,
   type LucideIcon,
 } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import logo from '../../../assets/logo.png'
-import type { AuthSession } from '../../auth/api'
+import { authenticatedFetch, type AuthSession } from '../../auth/api'
 
 type ActiveItem =
   | 'dashboard'
@@ -29,6 +30,11 @@ type ActiveItem =
   | 'supply-inventory'
   | 'asset-management'
   | 'staff'
+  | 'donations'
+  | 'outdoor-logs'
+  | 'database'
+  | 'activity'
+  | 'reports'
 
 interface MisLayoutProps {
   session: AuthSession
@@ -81,26 +87,17 @@ function SidebarLink({ href, label, icon: Icon, active = false, nested = false }
   )
 }
 
-function DisabledSidebarLink({
-  label,
-  icon: Icon,
-  nested = false,
-}: {
-  label: string
-  icon?: LucideIcon
-  nested?: boolean
-}) {
+function MobileLink({ href, label, active }: { href: string; label: string; active: boolean }) {
   return (
-    <span
-      aria-disabled="true"
-      className={`${sidebarLinkClass} ${
-        nested ? 'ml-6 min-h-8 text-xs' : ''
-      } cursor-not-allowed text-rose-100/65`}
-      title="This module is not available yet"
+    <a
+      aria-current={active ? 'page' : undefined}
+      className={`shrink-0 rounded px-3 py-2 text-xs font-semibold ${
+        active ? 'bg-[#e31313]' : 'hover:bg-white/10'
+      }`}
+      href={href}
     >
-      {Icon && <Icon aria-hidden="true" size={15} />}
-      <span>{label}</span>
-    </span>
+      {label}
+    </a>
   )
 }
 
@@ -146,12 +143,61 @@ export default function MisLayout({
   const [inventoryMenuOpen, setInventoryMenuOpen] = useState(
     ['supply-inventory', 'asset-management'].includes(activeItem),
   )
+  const [permissions, setPermissions] = useState<string[] | null>(null)
+  const [permissionError, setPermissionError] = useState('')
+
+  useEffect(() => {
+    let active = true
+
+    async function loadPermissions() {
+      try {
+        const response = await authenticatedFetch('/api/mis/permissions')
+        const result = (await response.json()) as { permissions?: string[]; error?: string }
+
+        if (!response.ok) {
+          throw new Error(result.error ?? 'Permissions could not be loaded.')
+        }
+
+        if (active) {
+          setPermissions(result.permissions ?? [])
+          setPermissionError('')
+        }
+      } catch (error) {
+        if (active) {
+          setPermissionError(
+            error instanceof Error ? error.message : 'Permissions could not be loaded.',
+          )
+        }
+      }
+    }
+
+    void loadPermissions()
+
+    return () => {
+      active = false
+    }
+  }, [session.staff.id])
+
   const admin = session.staff.roleKey === 'admin'
-  const canManageResidents = admin || session.staff.roleKey === 'social_worker'
-  const canManageCases = admin || session.staff.roleKey === 'social_worker'
-  const canViewHealthRecords = admin || session.staff.roleKey === 'nurse'
-  const canViewSupplyInventory = admin || session.staff.roleKey === 'finance'
-  const canViewAssets = canViewSupplyInventory || session.staff.roleKey === 'maintenance'
+  const role = session.staff.roleKey
+  const can = (permissionKey: string, fallback: boolean) =>
+    permissions === null ? fallback : permissions.includes(permissionKey)
+  const canManageResidents = can('residents.view', admin || role === 'social_worker')
+  const canManageCases = can('residents.view', admin || role === 'social_worker')
+  const canViewAdmissions = can('admissions.view', admin || ['social_worker', 'nurse'].includes(role))
+  const canViewHealthRecords = can('health.view', admin || role === 'nurse')
+  const canViewRooms = can('rooms.view', admin || ['social_worker', 'nurse'].includes(role))
+  const canViewMaintenance = can('maintenance.view', admin || ['social_worker', 'nurse', 'caregiver', 'maintenance', 'cook'].includes(role))
+  const canViewSupplyInventory = can('inventory.view', admin || role === 'finance' || role === 'cook')
+  const canViewAssets = can('assets.view', admin || role === 'finance' || role === 'maintenance')
+  const canViewDonations = can('donations.view', admin || role === 'finance')
+  const canViewOutdoor = can('outdoor.view', admin || role === 'caregiver')
+  const canManageSystemUsers = can('system.users.manage', admin)
+  const canManageDatabase = can('system.database.manage', admin)
+  const canViewActivity = can('system.activity.view', admin)
+  const canViewReports = permissions
+    ? permissions.some((permission) => permission.startsWith('reports.'))
+    : admin || ['social_worker', 'nurse', 'caregiver', 'finance', 'maintenance'].includes(role)
 
   return (
     <div className="flex min-h-screen bg-[#fff4f3] text-ink">
@@ -207,12 +253,14 @@ export default function MisLayout({
                   nested
                 />
               )}
-              <SidebarLink
-                active={activeItem === 'admissions'}
-                href="/mis/admissions"
-                label="Admissions"
-                nested
-              />
+              {canViewAdmissions && (
+                <SidebarLink
+                  active={activeItem === 'admissions'}
+                  href="/mis/admissions"
+                  label="Admissions"
+                  nested
+                />
+              )}
               {canManageCases && (
                 <SidebarLink
                   active={activeItem === 'case-records'}
@@ -232,31 +280,33 @@ export default function MisLayout({
             </div>
           )}
           <div className="mt-1">
-            {admin ? (
+            {canViewRooms && (
               <SidebarLink
                 active={activeItem === 'rooms'}
                 href="/mis/rooms"
                 icon={BedDouble}
                 label="Room Management"
               />
-            ) : (
-              <DisabledSidebarLink icon={BedDouble} label="Room Management" />
             )}
-            <SidebarLink
-              active={activeItem === 'maintenance'}
-              href="/mis/maintenance"
-              icon={Wrench}
-              label="Maintenance"
-            />
+            {canViewMaintenance && (
+              <SidebarLink
+                active={activeItem === 'maintenance'}
+                href="/mis/maintenance"
+                icon={Wrench}
+                label="Maintenance"
+              />
+            )}
           </div>
-          <SectionToggle
-            expanded={inventoryMenuOpen}
-            icon={Package}
-            label="Inventory Management"
-            onClick={() => setInventoryMenuOpen((open) => !open)}
-          />
-          {inventoryMenuOpen && (
-            <div className="mt-1 grid gap-0.5">
+          {(canViewSupplyInventory || canViewAssets) && (
+            <>
+              <SectionToggle
+                expanded={inventoryMenuOpen}
+                icon={Package}
+                label="Inventory Management"
+                onClick={() => setInventoryMenuOpen((open) => !open)}
+              />
+              {inventoryMenuOpen && (
+                <div className="mt-1 grid gap-0.5">
               {canViewSupplyInventory && (
                 <SidebarLink
                   active={activeItem === 'supply-inventory'}
@@ -274,26 +324,61 @@ export default function MisLayout({
                 />
               )}
             </div>
+              )}
+            </>
           )}
-          <DisabledSidebarLink icon={HandCoins} label="Donations & Income" />
-          <DisabledSidebarLink icon={ClipboardList} label="Outdoor In/Out Logs" />
+          {canViewDonations && (
+            <SidebarLink
+              active={activeItem === 'donations'}
+              href="/mis/donations"
+              icon={HandCoins}
+              label="Donations & Income"
+            />
+          )}
+          {canViewOutdoor && (
+            <SidebarLink
+              active={activeItem === 'outdoor-logs'}
+              href="/mis/outdoor-logs"
+              icon={ClipboardList}
+              label="Outdoor In/Out Logs"
+            />
+          )}
 
           <p className="px-2.5 pb-2 pt-4 text-[9px] font-bold uppercase tracking-[0.12em] text-rose-100/65">
             System operations
           </p>
-          {admin ? (
+          {canManageSystemUsers && (
             <SidebarLink
               active={activeItem === 'staff'}
               href="/mis/staff"
               icon={ShieldCheck}
               label="System Users"
             />
-          ) : (
-            <DisabledSidebarLink icon={ShieldCheck} label="System Users" />
           )}
-          <DisabledSidebarLink icon={Database} label="Database Management" />
-          <DisabledSidebarLink icon={Activity} label="Activity Logs" />
-          <DisabledSidebarLink icon={ClipboardList} label="Reports" />
+          {canManageDatabase && (
+            <SidebarLink
+              active={activeItem === 'database'}
+              href="/mis/database"
+              icon={Database}
+              label="Database Management"
+            />
+          )}
+          {canViewActivity && (
+            <SidebarLink
+              active={activeItem === 'activity'}
+              href="/mis/activity"
+              icon={Activity}
+              label="Activity Logs"
+            />
+          )}
+          {canViewReports && (
+            <SidebarLink
+              active={activeItem === 'reports'}
+              href="/mis/reports"
+              icon={BarChart3}
+              label="Reports"
+            />
+          )}
         </nav>
 
         <div className="flex items-center gap-2 border-t border-white/10 px-3 py-3">
@@ -379,15 +464,17 @@ export default function MisLayout({
               Residents
             </a>
           )}
-          <a
-            aria-current={activeItem === 'admissions' ? 'page' : undefined}
-            className={`shrink-0 rounded px-3 py-2 text-xs font-semibold ${
-              activeItem === 'admissions' ? 'bg-[#e31313]' : 'hover:bg-white/10'
-            }`}
-            href="/mis/admissions"
-          >
-            Admissions
-          </a>
+          {canViewAdmissions && (
+            <a
+              aria-current={activeItem === 'admissions' ? 'page' : undefined}
+              className={`shrink-0 rounded px-3 py-2 text-xs font-semibold ${
+                activeItem === 'admissions' ? 'bg-[#e31313]' : 'hover:bg-white/10'
+              }`}
+              href="/mis/admissions"
+            >
+              Admissions
+            </a>
+          )}
           {canManageCases && (
             <a
               aria-current={activeItem === 'case-records' ? 'page' : undefined}
@@ -410,15 +497,17 @@ export default function MisLayout({
               Health
             </a>
           )}
-          <a
-            aria-current={activeItem === 'maintenance' ? 'page' : undefined}
-            className={`shrink-0 rounded px-3 py-2 text-xs font-semibold ${
-              activeItem === 'maintenance' ? 'bg-[#e31313]' : 'hover:bg-white/10'
-            }`}
-            href="/mis/maintenance"
-          >
-            Maintenance
-          </a>
+          {canViewMaintenance && (
+            <a
+              aria-current={activeItem === 'maintenance' ? 'page' : undefined}
+              className={`shrink-0 rounded px-3 py-2 text-xs font-semibold ${
+                activeItem === 'maintenance' ? 'bg-[#e31313]' : 'hover:bg-white/10'
+              }`}
+              href="/mis/maintenance"
+            >
+              Maintenance
+            </a>
+          )}
           {canViewSupplyInventory && (
             <a
               aria-current={activeItem === 'supply-inventory' ? 'page' : undefined}
@@ -441,7 +530,7 @@ export default function MisLayout({
               Assets
             </a>
           )}
-          {admin && (
+          {canViewRooms && (
             <a
               aria-current={activeItem === 'rooms' ? 'page' : undefined}
               className={`shrink-0 rounded px-3 py-2 text-xs font-semibold ${
@@ -452,7 +541,7 @@ export default function MisLayout({
               Rooms
             </a>
           )}
-          {admin && (
+          {canManageSystemUsers && (
             <a
               aria-current={activeItem === 'staff' ? 'page' : undefined}
               className={`shrink-0 rounded px-3 py-2 text-xs font-semibold ${
@@ -463,9 +552,19 @@ export default function MisLayout({
               System Users
             </a>
           )}
+          {canViewDonations && <MobileLink active={activeItem === 'donations'} href="/mis/donations" label="Donations" />}
+          {canViewOutdoor && <MobileLink active={activeItem === 'outdoor-logs'} href="/mis/outdoor-logs" label="Outdoor logs" />}
+          {canManageDatabase && <MobileLink active={activeItem === 'database'} href="/mis/database" label="Database" />}
+          {canViewActivity && <MobileLink active={activeItem === 'activity'} href="/mis/activity" label="Activity" />}
+          {canViewReports && <MobileLink active={activeItem === 'reports'} href="/mis/reports" label="Reports" />}
         </nav>
 
         <main className="min-w-0 flex-1 px-4 py-5 sm:px-6 sm:py-6 lg:px-7">
+          {permissionError && (
+            <p aria-live="polite" className="mb-4 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900" role="alert">
+              {permissionError}
+            </p>
+          )}
           {children}
         </main>
       </div>

@@ -12,6 +12,7 @@ import {
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
 import MisLayout from '../../mis/components/mis-layout'
+import MisPageLoading from '../../mis/components/mis-page-loading'
 import {
   addCaseRelative,
   getCaseRecord,
@@ -56,8 +57,8 @@ function displayDate(value: string | null) {
   })
 }
 
-function displayAge(birthDate: string | null) {
-  if (!birthDate) return 'Age not recorded'
+function displayAge(birthDate: string | null, estimatedAge: number | null) {
+  if (!birthDate) return estimatedAge === null ? 'Age not recorded' : `~${estimatedAge} years`
 
   const date = new Date(`${birthDate}T00:00:00`)
   if (Number.isNaN(date.getTime())) return 'Age not recorded'
@@ -295,7 +296,7 @@ export default function CaseRecordsPage() {
   }
 
   if (pageState === 'loading') {
-    return <main className="grid min-h-screen place-items-center bg-rose-50"><LoaderCircle className="animate-spin text-wine-900" /></main>
+    return <MisPageLoading activeItem="case-records" breadcrumbs={['Business Operations', 'Resident Management', 'Case Records']} label="Loading case records" onSignOut={() => void handleSignOut()} session={session} />
   }
 
   if (pageState !== 'ready' || !session) {
@@ -509,7 +510,7 @@ export default function CaseRecordsPage() {
                   <dl className="mt-3 divide-y divide-[#f2e3e3] text-sm">
                     <div className="grid grid-cols-[minmax(7rem,0.7fr)_1fr] gap-3 py-2">
                       <dt className="text-stone-500">Age / sex</dt>
-                      <dd className="font-medium text-ink">{displayAge(detail.birthDate)} · {detail.sex}</dd>
+                      <dd className="font-medium text-ink">{displayAge(detail.birthDate, detail.estimatedAge)} · {detail.sex}</dd>
                     </div>
                     <div className="grid grid-cols-[minmax(7rem,0.7fr)_1fr] gap-3 py-2">
                       <dt className="text-stone-500">Origin</dt>

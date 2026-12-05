@@ -1,33 +1,37 @@
-import { ArrowLeft, LoaderCircle, Mail, Pencil, Plus, ShieldCheck, UserRound } from 'lucide-react'
+import {
+  ArrowLeft,
+  LoaderCircle,
+  Mail,
+  Pencil,
+  Plus,
+  Search,
+  ShieldCheck,
+  UserRound,
+} from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import {
   createStaffAccount,
+  createStaffRole,
   listStaffAccounts,
+  listStaffRoles,
   requestPasswordReset,
   updateStaffAccount,
+  updateStaffRolePermissions,
   updateStaffStatus,
   type StaffAccount,
   type StaffAccountInput,
+  type StaffRole,
   type StaffRoleKey,
 } from '../api'
 import { restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
 import MisLayout from '../../mis/components/mis-layout'
-
-const staffRoles: Array<{ key: StaffRoleKey; label: string }> = [
-  { key: 'admin', label: 'Administrator' },
-  { key: 'social_worker', label: 'Social Worker' },
-  { key: 'caregiver', label: 'Caregiver' },
-  { key: 'nurse', label: 'Nurse' },
-  { key: 'finance', label: 'Finance' },
-  { key: 'maintenance', label: 'Maintenance' },
-  { key: 'cook', label: 'Cook' },
-]
+import MisPageLoading from '../../mis/components/mis-page-loading'
 
 type PageState = 'loading' | 'ready' | 'forbidden' | 'error'
 type Notice = { tone: 'success' | 'warning'; message: string }
 
-function roleLabel(roleKey: StaffRoleKey) {
-  return staffRoles.find((role) => role.key === roleKey)?.label ?? roleKey
+function roleLabel(roleKey: StaffRoleKey, roles: StaffRole[]) {
+  return roles.find((role) => role.roleKey === roleKey)?.displayName ?? roleKey
 }
 
 function displayDate(value: string) {
@@ -38,10 +42,27 @@ function displayDate(value: string) {
   })
 }
 
+function displayDateTime(value: string | null) {
+  return value
+    ? new Date(value).toLocaleString(undefined, {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+      })
+    : 'Never'
+}
+
 export default function StaffManagementPage() {
   const [pageState, setPageState] = useState<PageState>('loading')
   const [session, setSession] = useState<AuthSession | null>(null)
   const [staff, setStaff] = useState<StaffAccount[]>([])
+  const [roles, setRoles] = useState<StaffRole[]>([])
+  const [activeTab, setActiveTab] = useState<'users' | 'roles'>('users')
+  const [staffSearch, setStaffSearch] = useState('')
+  const [roleFilter, setRoleFilter] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
   const [pageError, setPageError] = useState('')
   const [dialogError, setDialogError] = useState('')
   const [notice, setNotice] = useState<Notice | null>(null)
@@ -53,6 +74,10 @@ export default function StaffManagementPage() {
   const [isSaving, setIsSaving] = useState(false)
   const [isChangingStatus, setIsChangingStatus] = useState(false)
   const [sendingSetupLinkId, setSendingSetupLinkId] = useState<string | null>(null)
+  const [roleTarget, setRoleTarget] = useState<StaffRole | null>(null)
+  const [permissionSelection, setPermissionSelection] = useState<string[]>([])
+  const [roleDialogOpen, setRoleDialogOpen] = useState(false)
+  const [isSavingRole, setIsSavingRole] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -82,10 +107,14 @@ export default function StaffManagementPage() {
           return
         }
 
-        const staffAccounts = await listStaffAccounts()
+        const [staffAccounts, systemRoles] = await Promise.all([
+          listStaffAccounts(),
+          listStaffRoles(),
+        ])
 
         if (active) {
           setStaff(staffAccounts)
+          setRoles(systemRoles)
           setPageState('ready')
         }
       } catch (error) {
@@ -108,7 +137,13 @@ export default function StaffManagementPage() {
   }, [])
 
   async function reloadStaffAccounts() {
-    setStaff(await listStaffAccounts())
+    const [staffAccounts, systemRoles] = await Promise.all([
+      listStaffAccounts(),
+      listStaffRoles(),
+    ])
+    setStaff(staffAccounts)
+    setRoles(systemRoles)
+    return systemRoles
   }
 
   async function handleSignOut() {
@@ -131,7 +166,7 @@ export default function StaffManagementPage() {
     setIsSaving(true)
 
     const formData = new FormData(event.currentTarget)
-    const roleKey = staffRoles.find((role) => role.key === formData.get('roleKey'))?.key
+    const roleKey = roles.find((role) => role.roleKey === formData.get('roleKey'))?.roleKey
 
     if (!roleKey) {
       setDialogError('Choose a valid system role.')
@@ -226,15 +261,56 @@ export default function StaffManagementPage() {
     }
   }
 
+  async function handleSaveRolePermissions() {
+    if (!roleTarget || roleTarget.roleKey === 'admin') {
+      return
+    }
+
+    setPageError('')
+    setIsSavingRole(true)
+
+    try {
+      await updateStaffRolePermissions(roleTarget.roleKey, permissionSelection)
+      const updatedRoles = await reloadStaffAccounts()
+      setRoleTarget(updatedRoles.find((role) => role.roleKey === roleTarget.roleKey) ?? null)
+      setNotice({ tone: 'success', message: 'Role permissions were updated.' })
+    } catch (error) {
+      setPageError(error instanceof Error ? error.message : 'Role permissions could not be saved.')
+    } finally {
+      setIsSavingRole(false)
+    }
+  }
+
+  async function handleCreateRole(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const formData = new FormData(event.currentTarget)
+    setPageError('')
+    setIsSavingRole(true)
+
+    try {
+      const created = await createStaffRole({
+        displayName: String(formData.get('displayName') ?? ''),
+        description: String(formData.get('description') ?? ''),
+        permissionKeys: permissionSelection,
+      })
+      const updatedRoles = await reloadStaffAccounts()
+      setRoleDialogOpen(false)
+      setPermissionSelection([])
+      const selectedRole = updatedRoles.find((role) => role.roleKey === created.roleKey)
+      if (selectedRole) {
+        setRoleTarget(selectedRole)
+      }
+      setActiveTab('roles')
+      setNotice({ tone: 'success', message: `${created.displayName} role was created.` })
+    } catch (error) {
+      setPageError(error instanceof Error ? error.message : 'The role could not be created.')
+    } finally {
+      setIsSavingRole(false)
+    }
+  }
+
   if (pageState === 'loading') {
-    return (
-      <main className="grid min-h-screen place-items-center bg-rose-50">
-        <div className="flex items-center gap-3 text-sm font-medium text-wine-900">
-          <LoaderCircle aria-hidden="true" className="animate-spin" size={20} />
-          Loading staff accounts
-        </div>
-      </main>
-    )
+    return <MisPageLoading activeItem="staff" breadcrumbs={['System Operations', 'System Users']} label="Loading staff accounts" onSignOut={() => void handleSignOut()} session={session} />
   }
 
   if (pageState === 'forbidden') {
@@ -290,6 +366,17 @@ export default function StaffManagementPage() {
   const activeAdminCount = staff.filter(
     (account) => account.status === 'active' && account.roleKey === 'admin',
   ).length
+  const filteredStaff = staff.filter((account) => {
+    const search = staffSearch.trim().toLocaleLowerCase()
+    return (
+      (!search ||
+        account.fullName.toLocaleLowerCase().includes(search) ||
+        account.email.toLocaleLowerCase().includes(search) ||
+        account.staffNumber.toLocaleLowerCase().includes(search)) &&
+      (!roleFilter || account.roleKey === roleFilter) &&
+      (!statusFilter || account.status === statusFilter)
+    )
+  })
 
   return (
     <>
@@ -311,17 +398,31 @@ export default function StaffManagementPage() {
                 one-time password setup link by email.
               </p>
             </div>
-            <button
-              className="inline-flex min-h-10 items-center gap-2 rounded-md bg-[#78002f] px-4 text-sm font-semibold text-white transition hover:bg-[#5e0025]"
-              onClick={() => {
-                setDialogError('')
-                setFormTarget(null)
-              }}
-              type="button"
-            >
-              <Plus aria-hidden="true" size={18} />
-              Add staff account
-            </button>
+            {activeTab === 'users' ? (
+              <button
+                className="inline-flex min-h-10 items-center gap-2 rounded-md bg-[#78002f] px-4 text-sm font-semibold text-white transition hover:bg-[#5e0025]"
+                onClick={() => {
+                  setDialogError('')
+                  setFormTarget(null)
+                }}
+                type="button"
+              >
+                <Plus aria-hidden="true" size={18} />
+                Add staff account
+              </button>
+            ) : (
+              <button
+                className="inline-flex min-h-10 items-center gap-2 rounded-md bg-[#78002f] px-4 text-sm font-semibold text-white transition hover:bg-[#5e0025]"
+                onClick={() => {
+                  setPermissionSelection([])
+                  setRoleDialogOpen(true)
+                }}
+                type="button"
+              >
+                <Plus aria-hidden="true" size={18} />
+                Add role
+              </button>
+            )}
           </div>
 
           {pageError && (
@@ -343,6 +444,28 @@ export default function StaffManagementPage() {
             </p>
           )}
 
+          <div className="flex gap-2 border-b border-[#f1dddd]">
+            {[
+              { key: 'users', label: 'Users' },
+              { key: 'roles', label: 'Roles & permissions' },
+            ].map((tab) => (
+              <button
+                aria-pressed={activeTab === tab.key}
+                className={`border-b-2 px-4 py-3 text-sm font-semibold ${
+                  activeTab === tab.key
+                    ? 'border-[#78002f] text-[#78002f]'
+                    : 'border-transparent text-stone-600'
+                }`}
+                key={tab.key}
+                onClick={() => setActiveTab(tab.key as 'users' | 'roles')}
+                type="button"
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {activeTab === 'users' ? (
           <div className="overflow-hidden rounded-lg border border-[#f1dddd] bg-white">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#f1dddd] bg-[#fff9f9] px-4 py-3">
               <div>
@@ -357,25 +480,61 @@ export default function StaffManagementPage() {
               </span>
             </div>
 
-            {staff.length === 0 ? (
+            <div className="grid gap-3 border-b border-[#f1dddd] p-4 sm:grid-cols-3">
+              <label className="relative">
+                <Search aria-hidden="true" className="absolute left-3 top-3 text-stone-400" size={16} />
+                <input
+                  aria-label="Search staff accounts"
+                  className="min-h-10 w-full rounded-md border border-stone-300 pl-9 pr-3 text-sm outline-none focus:border-wine-800"
+                  onChange={(event) => setStaffSearch(event.target.value)}
+                  placeholder="Search name, email or staff ID"
+                  value={staffSearch}
+                />
+              </label>
+              <select
+                aria-label="Filter by role"
+                className="min-h-10 rounded-md border border-stone-300 bg-white px-3 text-sm"
+                onChange={(event) => setRoleFilter(event.target.value)}
+                value={roleFilter}
+              >
+                <option value="">All roles</option>
+                {roles.map((role) => (
+                  <option key={role.roleKey} value={role.roleKey}>{role.displayName}</option>
+                ))}
+              </select>
+              <select
+                aria-label="Filter by status"
+                className="min-h-10 rounded-md border border-stone-300 bg-white px-3 text-sm"
+                onChange={(event) => setStatusFilter(event.target.value)}
+                value={statusFilter}
+              >
+                <option value="">All statuses</option>
+                <option value="active">Active</option>
+                <option value="deactivated">Deactivated</option>
+              </select>
+            </div>
+
+            {filteredStaff.length === 0 ? (
               <div className="px-5 py-12 text-center">
                 <UserRound aria-hidden="true" className="mx-auto text-wine-800" size={30} />
                 <p className="mt-3 font-semibold text-ink">No staff accounts found</p>
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[900px] text-left text-sm">
+                <table className="w-full min-w-[1120px] text-left text-sm">
                   <thead className="bg-white text-xs uppercase tracking-wide text-stone-500">
                     <tr>
                       <th className="px-5 py-3 font-semibold">Staff member</th>
+                      <th className="px-5 py-3 font-semibold">Staff ID</th>
                       <th className="px-5 py-3 font-semibold">Role</th>
                       <th className="px-5 py-3 font-semibold">Status</th>
+                      <th className="px-5 py-3 font-semibold">Last sign-in</th>
                       <th className="px-5 py-3 font-semibold">Created</th>
                       <th className="px-5 py-3 font-semibold">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-rose-100">
-                    {staff.map((account) => {
+                    {filteredStaff.map((account) => {
                       const deactivationAvailableAt = account.deactivationAvailableAt
                         ? new Date(account.deactivationAvailableAt)
                         : null
@@ -397,7 +556,8 @@ export default function StaffManagementPage() {
                             <p className="mt-1 text-stone-600">{account.email}</p>
                             {account.phone && <p className="mt-1 text-xs text-stone-500">{account.phone}</p>}
                           </td>
-                          <td className="px-5 py-4 text-stone-700">{roleLabel(account.roleKey)}</td>
+                          <td className="px-5 py-4 font-mono text-xs text-stone-700">{account.staffNumber}</td>
+                          <td className="px-5 py-4 text-stone-700">{roleLabel(account.roleKey, roles)}</td>
                           <td className="px-5 py-4">
                             <span
                               className={`rounded-full px-3 py-1 text-xs font-semibold ${
@@ -414,6 +574,7 @@ export default function StaffManagementPage() {
                               </p>
                             )}
                           </td>
+                          <td className="px-5 py-4 text-xs text-stone-600">{displayDateTime(account.lastSignInAt)}</td>
                           <td className="px-5 py-4 text-stone-600">{displayDate(account.createdAt)}</td>
                           <td className="px-5 py-4">
                             <div className="flex flex-wrap gap-2">
@@ -489,6 +650,104 @@ export default function StaffManagementPage() {
               </div>
             )}
           </div>
+          ) : (
+            <section className="grid gap-5 lg:grid-cols-[minmax(220px,0.8fr)_minmax(0,1.8fr)]">
+              <div className="rounded-lg border border-[#f1dddd] bg-white p-3">
+                <h2 className="px-2 py-2 text-sm font-semibold text-wine-950">System roles</h2>
+                <div className="grid gap-1">
+                  {roles.map((role) => (
+                    <button
+                      className={`rounded-md px-3 py-3 text-left ${
+                        roleTarget?.roleKey === role.roleKey
+                          ? 'bg-rose-50 text-wine-900'
+                          : 'hover:bg-stone-50'
+                      }`}
+                      key={role.roleKey}
+                      onClick={() => {
+                        setRoleTarget(role)
+                        setPermissionSelection(
+                          role.permissions.filter((permission) => permission.allowed).map((permission) => permission.key),
+                        )
+                      }}
+                      type="button"
+                    >
+                      <span className="block text-sm font-semibold">{role.displayName}</span>
+                      <span className="mt-1 block text-xs text-stone-500">
+                        {role.isSystem ? 'System role' : 'Custom role'}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="overflow-hidden rounded-lg border border-[#f1dddd] bg-white">
+                {roleTarget ? (
+                  <>
+                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#f1dddd] bg-[#fff9f9] px-4 py-4">
+                      <div>
+                        <h2 className="font-semibold text-wine-950">{roleTarget.displayName}</h2>
+                        <p className="mt-1 text-sm text-stone-600">{roleTarget.description}</p>
+                      </div>
+                      {roleTarget.roleKey !== 'admin' && (
+                        <button
+                          className="min-h-9 rounded-md bg-[#78002f] px-4 text-sm font-semibold text-white disabled:opacity-60"
+                          disabled={isSavingRole}
+                          onClick={() => void handleSaveRolePermissions()}
+                          type="button"
+                        >
+                          {isSavingRole ? 'Saving' : 'Save permissions'}
+                        </button>
+                      )}
+                    </div>
+                    <div className="divide-y divide-rose-100">
+                      {Array.from(
+                        roleTarget.permissions.reduce((groups, permission) => {
+                          const group = groups.get(permission.moduleKey) ?? []
+                          group.push(permission)
+                          groups.set(permission.moduleKey, group)
+                          return groups
+                        }, new Map<string, typeof roleTarget.permissions>()),
+                      ).map(([moduleKey, permissions]) => (
+                        <fieldset className="grid gap-2 px-4 py-4 sm:grid-cols-2" key={moduleKey}>
+                          <legend className="text-sm font-bold capitalize text-wine-950">
+                            {moduleKey.replaceAll('_', ' ')}
+                          </legend>
+                          {permissions.map((permission) => (
+                            <label className="flex items-start gap-2 text-sm text-stone-700" key={permission.key}>
+                              <input
+                                checked={
+                                  roleTarget.roleKey === 'admin' ||
+                                  permissionSelection.includes(permission.key)
+                                }
+                                disabled={
+                                  roleTarget.roleKey === 'admin' ||
+                                  permission.key.startsWith('system.') ||
+                                  permission.key === 'reports.activity'
+                                }
+                                onChange={(event) => {
+                                  setPermissionSelection((current) =>
+                                    event.target.checked
+                                      ? [...current, permission.key]
+                                      : current.filter((key) => key !== permission.key),
+                                  )
+                                }}
+                                type="checkbox"
+                              />
+                              <span>{permission.label}</span>
+                            </label>
+                          ))}
+                        </fieldset>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <div className="grid min-h-60 place-items-center px-6 text-center text-sm text-stone-600">
+                    Select a role to review its module permissions.
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
         </section>
       </MisLayout>
 
@@ -563,9 +822,9 @@ export default function StaffManagementPage() {
                   name="roleKey"
                   required
                 >
-                  {staffRoles.map((role) => (
-                    <option key={role.key} value={role.key}>
-                      {role.label}
+                  {roles.map((role) => (
+                    <option key={role.roleKey} value={role.roleKey}>
+                      {role.displayName}
                     </option>
                   ))}
                 </select>
@@ -608,6 +867,86 @@ export default function StaffManagementPage() {
                 >
                   {isSaving && <LoaderCircle aria-hidden="true" className="animate-spin" size={17} />}
                   {isSaving ? 'Saving' : formTarget ? 'Save changes' : 'Create account'}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {roleDialogOpen && (
+        <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-wine-950/50 p-4">
+          <section
+            aria-labelledby="role-form-title"
+            aria-modal="true"
+            className="my-auto w-full max-w-2xl rounded-3xl bg-white p-6 shadow-2xl sm:p-8"
+            role="dialog"
+          >
+            <h2 className="font-display text-2xl text-wine-950" id="role-form-title">
+              Add system role
+            </h2>
+            <p className="mt-2 text-sm leading-5 text-stone-600">
+              Select only the permissions required for this role. Administrators retain full access.
+            </p>
+            {pageError && (
+              <p aria-live="polite" className="mt-4 text-sm text-red-700" role="alert">
+                {pageError}
+              </p>
+            )}
+            <form className="mt-5 grid gap-4" onSubmit={handleCreateRole}>
+              <label className="grid gap-2 text-sm font-semibold text-ink">
+                Role name
+                <input
+                  className="min-h-11 rounded-xl border border-stone-300 px-3 font-normal"
+                  maxLength={80}
+                  minLength={2}
+                  name="displayName"
+                  required
+                />
+              </label>
+              <label className="grid gap-2 text-sm font-semibold text-ink">
+                Description
+                <textarea
+                  className="min-h-20 rounded-xl border border-stone-300 p-3 font-normal"
+                  maxLength={300}
+                  name="description"
+                  rows={3}
+                />
+              </label>
+              <fieldset className="grid gap-3 rounded-xl border border-rose-100 p-4 sm:grid-cols-2">
+                <legend className="px-1 text-sm font-semibold text-wine-950">Permissions</legend>
+                {(roles[0]?.permissions ?? []).map((permission) => (
+                  <label className="flex items-start gap-2 text-sm text-stone-700" key={permission.key}>
+                    <input
+                      checked={permissionSelection.includes(permission.key)}
+                      disabled={permission.key.startsWith('system.') || permission.key === 'reports.activity'}
+                      onChange={(event) => {
+                        setPermissionSelection((current) =>
+                          event.target.checked
+                            ? [...current, permission.key]
+                            : current.filter((key) => key !== permission.key),
+                        )
+                      }}
+                      type="checkbox"
+                    />
+                    <span>{permission.label}</span>
+                  </label>
+                ))}
+              </fieldset>
+              <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+                <button
+                  className="min-h-11 rounded-xl border border-stone-300 px-4 font-semibold text-stone-700"
+                  onClick={() => setRoleDialogOpen(false)}
+                  type="button"
+                >
+                  Cancel
+                </button>
+                <button
+                  className="min-h-11 rounded-xl bg-wine-900 px-5 font-semibold text-white disabled:opacity-60"
+                  disabled={isSavingRole}
+                  type="submit"
+                >
+                  {isSavingRole ? 'Creating' : 'Create role'}
                 </button>
               </div>
             </form>

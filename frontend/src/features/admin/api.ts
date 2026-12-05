@@ -1,13 +1,6 @@
 import { authenticatedFetch, requestPasswordReset } from '../auth/api'
 
-export type StaffRoleKey =
-  | 'admin'
-  | 'social_worker'
-  | 'caregiver'
-  | 'nurse'
-  | 'finance'
-  | 'maintenance'
-  | 'cook'
+export type StaffRoleKey = string
 
 export interface StaffAccount {
   id: string
@@ -16,6 +9,8 @@ export interface StaffAccount {
   phone: string | null
   gender: string | null
   roleKey: StaffRoleKey
+  staffNumber: string
+  lastSignInAt: string | null
   status: 'active' | 'deactivated'
   reactivatedAt: string | null
   deactivationAvailableAt: string | null
@@ -30,12 +25,31 @@ export interface StaffAccountInput {
   roleKey: StaffRoleKey
 }
 
+export interface StaffRolePermission {
+  key: string
+  moduleKey: string
+  label: string
+  allowed: boolean
+}
+
+export interface StaffRole {
+  roleKey: StaffRoleKey
+  displayName: string
+  description: string
+  isSystem: boolean
+  permissions: StaffRolePermission[]
+}
+
 interface StaffResponse {
   staff: StaffAccount
 }
 
 interface StaffListResponse {
   staff: StaffAccount[]
+}
+
+interface StaffRolesResponse {
+  roles: StaffRole[]
 }
 
 interface ApiErrorResponse {
@@ -56,6 +70,34 @@ async function requestAdminApi<T>(path: string, init?: RequestInit): Promise<T> 
 export async function listStaffAccounts() {
   const result = await requestAdminApi<StaffListResponse>('')
   return result.staff
+}
+
+export async function listStaffRoles() {
+  const result = await requestAdminApi<StaffRolesResponse>('/roles')
+  return result.roles
+}
+
+export async function createStaffRole(input: {
+  displayName: string
+  description: string
+  permissionKeys: string[]
+}) {
+  return requestAdminApi<{ roleKey: string; displayName: string }>('/roles', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+}
+
+export async function updateStaffRolePermissions(roleKey: string, permissionKeys: string[]) {
+  return requestAdminApi<{ roleKey: string; permissionKeys: string[] }>(
+    `/roles/${encodeURIComponent(roleKey)}/permissions`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ permissionKeys }),
+    },
+  )
 }
 
 export async function createStaffAccount(input: StaffAccountInput) {

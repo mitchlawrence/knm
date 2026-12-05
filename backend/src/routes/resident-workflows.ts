@@ -66,7 +66,7 @@ interface HealthInput {
 
 const workflowRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 90,
+  limit: 400,
   standardHeaders: 'draft-8',
   legacyHeaders: false,
 })
@@ -113,14 +113,14 @@ const roomAssignmentSchema = z
 
 const healthInputSchema = z
   .object({
-    bloodPressure: z.string().trim().max(20).nullable(),
-    temperatureC: z.number().min(25).max(45).nullable(),
-    pulseBpm: z.number().int().min(20).max(250).nullable(),
-    oxygenSaturation: z.number().int().min(50).max(100).nullable(),
-    medicalHistory: z.string().trim().max(4000),
-    allergies: z.string().trim().max(2000),
-    currentMedications: z.string().trim().max(2000),
-    mobilityNotes: z.string().trim().max(2000),
+    bloodPressure: z.string().trim().min(2).max(20),
+    temperatureC: z.number().min(25).max(45),
+    pulseBpm: z.number().int().min(20).max(250),
+    oxygenSaturation: z.number().int().min(50).max(100),
+    medicalHistory: z.string().trim().min(2).max(4000),
+    allergies: z.string().trim().min(2).max(2000),
+    currentMedications: z.string().trim().min(2).max(2000),
+    mobilityNotes: z.string().trim().min(2).max(2000),
     assessmentNotes: z.string().trim().min(2).max(4000),
   })
   .strict()
@@ -245,10 +245,10 @@ const prescriptionSchema = z
     },
   )
 
-function requireRoles(...roles: string[]) {
+function requireRoles(..._roles: string[]) {
   return (request: Request, response: Response, next: NextFunction) => {
-    if (!request.auth || !roles.includes(request.auth.roleKey)) {
-      response.status(403).json({ error: 'This action is not available for your staff role.' })
+    if (!request.auth) {
+      response.status(401).json({ error: 'Authentication is required.' })
       return
     }
 
@@ -281,7 +281,7 @@ router.use(workflowRateLimit, requireAccessToken)
 
 router.get('/resident-management/overview', requireRoles('admin', 'social_worker'), async (_request, response) => {
   try {
-    const [stats, recentAdmissions, roomOccupancy, healthDue] = await Promise.all([
+    const [stats, recentAdmissions, roomOccupancy, healthDue, careLevelDistribution] = await Promise.all([
       getDatabasePool().query(
         `SELECT
            (SELECT count(*)::int FROM residents WHERE status = 'active') AS "activeResidents",
@@ -344,10 +344,23 @@ router.get('/resident-management/overview', requireRoles('admin', 'social_worker
          ORDER BY latest.assessed_at NULLS FIRST, r.full_name
          LIMIT 6`,
       ),
+      getDatabasePool().query(
+        `SELECT care_level AS "careLevel", count(*)::int AS "residentCount"
+         FROM residents
+         WHERE status = 'active'
+         GROUP BY care_level
+         ORDER BY CASE care_level
+           WHEN 'independent' THEN 1
+           WHEN 'needs_assistance' THEN 2
+           WHEN 'wheelchair' THEN 3
+           WHEN 'bedridden' THEN 4
+         END`,
+      ),
     ])
 
     response.status(200).json({
       stats: stats.rows[0],
+      careLevelDistribution: careLevelDistribution.rows,
       recentAdmissions: recentAdmissions.rows,
       roomOccupancy: roomOccupancy.rows,
       healthDue: healthDue.rows,
@@ -535,6 +548,7 @@ router.get('/case-records/:caseId', requireRoles('admin', 'social_worker'), asyn
                 coalesce(a.name_status, r.name_status) AS "nameStatus",
                 coalesce(a.sex, r.sex) AS sex,
                 coalesce(a.birth_date, r.birth_date)::text AS "birthDate",
+                coalesce(a.estimated_age, r.estimated_age) AS "estimatedAge",
                 coalesce(r.home_address, a.home_address) AS "homeAddress",
                 r.status AS "residentStatus",
                 (SELECT rm.room_code
@@ -1495,7 +1509,10 @@ router.put(
     const parsed = healthInputSchema.safeParse(request.body)
 
     if (!admissionId.success || !parsed.success || !request.auth) {
-      response.status(400).json({ error: 'Check the health assessment and try again.' })
+      response.status(400).json({
+        error: 'Please check the health assessment details and try again.',
+        fields: parsed.success ? undefined : parsed.error.flatten().fieldErrors,
+      })
       return
     }
 
@@ -1602,14 +1619,17 @@ router.post(
           sex: string
           birth_date: string | null
           birth_date_estimated: boolean
+          estimated_age: number | null
+          birthplace: string | null
+          home_address: string | null
           case_type: string | null
           other_case_type_detail: string | null
           care_level: string | null
           status: string
         }>(
           `SELECT applicant_name, name_status, sex, birth_date::text,
-                  birth_date_estimated, case_type, other_case_type_detail,
-                  care_level, status
+                  birth_date_estimated, estimated_age, birthplace, home_address,
+                  case_type, other_case_type_detail, care_level, status
            FROM admissions WHERE id = $1 FOR UPDATE`,
           [admissionId.data],
         )
@@ -1621,6 +1641,14 @@ router.post(
 
         if (!admission.case_type || !admission.care_level) {
           return 'incomplete'
+        }
+
+        if (
+          (!admission.birth_date && admission.estimated_age === null) ||
+          !admission.birthplace?.trim() ||
+          !admission.home_address?.trim()
+        ) {
+          return 'personal-info'
         }
 
         const assessment = await client.query(
@@ -1646,14 +1674,14 @@ router.post(
         const residentNumberResult = await client.query<{ resident_number: string }>(
           `INSERT INTO residents (
              id, resident_number, full_name, name_status, sex, birth_date,
-             birth_date_estimated, case_type, other_case_type_detail, care_level,
+             birth_date_estimated, estimated_age, case_type, other_case_type_detail, care_level,
              admission_date, birthplace, home_address, contact_number,
              emergency_contact_name, emergency_contact_relationship,
              emergency_contact_number, created_by, updated_by
            )
            SELECT $1, 'RES-' || lpad(nextval('resident_number_seq')::text, 6, '0'),
                   applicant_name, name_status, sex, birth_date,
-                  birth_date_estimated, case_type, other_case_type_detail, care_level,
+                  birth_date_estimated, estimated_age, case_type, other_case_type_detail, care_level,
                   referral_date, birthplace, home_address, contact_number,
                   emergency_contact_name, emergency_contact_relationship,
                   emergency_contact_number, $2, $2
@@ -1718,6 +1746,13 @@ router.post(
 
       if (completed === 'incomplete') {
         response.status(409).json({ error: 'Complete case type and care level before admission.' })
+        return
+      }
+
+      if (completed === 'personal-info') {
+        response.status(409).json({
+          error: 'Complete the resident birth date or estimated age, birthplace, and home address before admission.',
+        })
         return
       }
 
@@ -1927,7 +1962,10 @@ router.post(
     const parsed = healthInputSchema.safeParse(request.body)
 
     if (!residentId.success || !parsed.success || !request.auth) {
-      response.status(400).json({ error: 'Check the health assessment and try again.' })
+      response.status(400).json({
+        error: 'Please check the health assessment details and try again.',
+        fields: parsed.success ? undefined : parsed.error.flatten().fieldErrors,
+      })
       return
     }
 

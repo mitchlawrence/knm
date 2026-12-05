@@ -12,6 +12,7 @@ import {
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
 import MisLayout from '../../mis/components/mis-layout'
+import MisPageLoading from '../../mis/components/mis-page-loading'
 import {
   assignResidentToRoom,
   createRoom,
@@ -607,11 +608,7 @@ export default function RoomManagementPage() {
   }
 
   if (pageState === 'loading') {
-    return (
-      <main className="grid min-h-screen place-items-center bg-rose-50">
-        <LoaderCircle className="animate-spin text-wine-900" />
-      </main>
-    )
+    return <MisPageLoading activeItem="rooms" breadcrumbs={['Business Operations', 'Resident Management', 'Rooms']} label="Loading room management" onSignOut={() => void handleSignOut()} session={session} />
   }
 
   if (pageState !== 'ready' || !session) {

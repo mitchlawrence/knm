@@ -2,6 +2,7 @@ import { ArrowLeft, LoaderCircle, Pencil, Plus, Search, UserRound } from 'lucide
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { restoreAuthSession, signOut, type AuthSession } from '../../auth/api'
 import MisLayout from '../../mis/components/mis-layout'
+import MisPageLoading from '../../mis/components/mis-page-loading'
 import {
   createResident,
   listResidents,
@@ -57,9 +58,9 @@ function selectedOption<T extends string>(
   return options.find((option) => option.key === value)?.key
 }
 
-function calculateAge(birthDate: string | null) {
+function calculateAge(birthDate: string | null, estimatedAge: number | null) {
   if (!birthDate) {
-    return null
+    return estimatedAge
   }
 
   const [year, month, day] = birthDate.split('-').map(Number)
@@ -200,6 +201,10 @@ export default function ResidentManagementPage() {
     const careLevel = selectedOption(careLevels, formData.get('careLevel'))
     const birthDate = String(formData.get('birthDate') ?? '') || null
     const birthDateEstimated = formData.get('birthDateEstimated') === 'on'
+    const estimatedAgeText = String(formData.get('estimatedAge') ?? '').trim()
+    const estimatedAge = estimatedAgeText ? Number(estimatedAgeText) : null
+    const birthplace = String(formData.get('birthplace') ?? '').trim()
+    const homeAddress = String(formData.get('homeAddress') ?? '').trim()
 
     if (!nameStatus || !sex || !caseType || !careLevel) {
       setDialogError('Choose a valid value for each resident category.')
@@ -207,8 +212,19 @@ export default function ResidentManagementPage() {
       return
     }
 
-    if (birthDateEstimated && !birthDate) {
-      setDialogError('Enter the estimated birth date or clear the estimated-date option.')
+    if (
+      (birthDateEstimated && !birthDate) ||
+      Boolean(birthDate) === (estimatedAge !== null) ||
+      (estimatedAge !== null &&
+        (!Number.isInteger(estimatedAge) || estimatedAge < 1 || estimatedAge > 130))
+    ) {
+      setDialogError('Enter either a birth date or an estimated age between 1 and 130.')
+      setIsSaving(false)
+      return
+    }
+
+    if (birthplace.length < 2 || homeAddress.length < 2) {
+      setDialogError("Enter the resident's birthplace and home address.")
       setIsSaving(false)
       return
     }
@@ -225,8 +241,9 @@ export default function ResidentManagementPage() {
       sex,
       birthDate,
       birthDateEstimated,
-      birthplace: String(formData.get('birthplace') ?? '').trim() || null,
-      homeAddress: String(formData.get('homeAddress') ?? '').trim() || null,
+      estimatedAge,
+      birthplace,
+      homeAddress,
       contactNumber: String(formData.get('contactNumber') ?? '').trim() || null,
       emergencyContactName: String(formData.get('emergencyContactName') ?? '').trim() || null,
       emergencyContactRelationship:
@@ -258,14 +275,7 @@ export default function ResidentManagementPage() {
   }
 
   if (pageState === 'loading') {
-    return (
-      <main className="grid min-h-screen place-items-center bg-rose-50">
-        <div className="flex items-center gap-3 text-sm font-medium text-wine-900">
-          <LoaderCircle aria-hidden="true" className="animate-spin" size={20} />
-          Loading resident records
-        </div>
-      </main>
-    )
+    return <MisPageLoading activeItem="residents" breadcrumbs={['Business Operations', 'Resident Management', 'Residents']} label="Loading resident records" onSignOut={() => void handleSignOut()} session={session} />
   }
 
   if (pageState === 'forbidden' || pageState === 'error') {
@@ -470,7 +480,7 @@ export default function ResidentManagementPage() {
                   </thead>
                   <tbody className="divide-y divide-[#f2e3e3]">
                     {filteredResidents.map((resident) => {
-                      const age = calculateAge(resident.birthDate)
+                      const age = calculateAge(resident.birthDate, resident.estimatedAge)
 
                       return (
                         <tr className="align-top hover:bg-[#fffafa]" key={resident.id}>
@@ -481,7 +491,7 @@ export default function ResidentManagementPage() {
                           <td className="px-3 py-3.5 text-stone-700">
                             {age === null
                               ? 'Age unknown'
-                              : `${resident.birthDateEstimated ? '~' : ''}${age} years`}
+                              : `${resident.estimatedAge !== null || resident.birthDateEstimated ? '~' : ''}${age} years`}
                             <span className="text-stone-400"> · </span>
                             {resident.sex === 'unknown'
                               ? 'Not recorded'
@@ -638,7 +648,7 @@ export default function ResidentManagementPage() {
                 </select>
               </label>
               <label className="grid gap-2 text-sm font-semibold text-ink">
-                Birth date
+                Birth date (or estimated age) *
                 <input
                   className="min-h-11 rounded-xl border border-stone-300 px-3 font-normal outline-none focus:border-wine-800 focus:ring-2 focus:ring-wine-800/15"
                   defaultValue={formTarget?.birthDate ?? ''}
@@ -646,6 +656,18 @@ export default function ResidentManagementPage() {
                   name="birthDate"
                   type="date"
                 />
+              </label>
+              <label className="grid gap-2 text-sm font-semibold text-ink">
+                Estimated age (if birth date is unknown)
+                <input
+                  className="min-h-11 rounded-xl border border-stone-300 px-3 font-normal outline-none focus:border-wine-800 focus:ring-2 focus:ring-wine-800/15"
+                  defaultValue={formTarget?.estimatedAge ?? ''}
+                  max={130}
+                  min={1}
+                  name="estimatedAge"
+                  type="number"
+                />
+                <span className="text-xs font-normal text-stone-500">Required when no birth date is available.</span>
               </label>
               <label className="flex min-h-11 items-center gap-2 self-end pb-2 text-sm text-stone-700">
                 <input
@@ -656,12 +678,14 @@ export default function ResidentManagementPage() {
                 Birth date is estimated
               </label>
               <label className="grid gap-2 text-sm font-semibold text-ink">
-                Birthplace
+                Birthplace *
                 <input
                   className="min-h-11 rounded-xl border border-stone-300 px-3 font-normal"
                   defaultValue={formTarget?.birthplace ?? ''}
                   maxLength={160}
+                  minLength={2}
                   name="birthplace"
+                  required
                 />
               </label>
               <label className="grid gap-2 text-sm font-semibold text-ink">
@@ -674,12 +698,14 @@ export default function ResidentManagementPage() {
                 />
               </label>
               <label className="grid gap-2 text-sm font-semibold text-ink sm:col-span-2">
-                Home address
+                Home address *
                 <textarea
                   className="min-h-20 rounded-xl border border-stone-300 px-3 py-2 font-normal"
                   defaultValue={formTarget?.homeAddress ?? ''}
                   maxLength={500}
+                  minLength={2}
                   name="homeAddress"
+                  required
                 />
               </label>
               <label className="grid gap-2 text-sm font-semibold text-ink">

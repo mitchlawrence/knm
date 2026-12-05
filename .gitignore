@@ -11,6 +11,7 @@ node_modules
 dist
 dist-ssr
 *.local
+**/var/backups/
 .env
 .env.*
 !.env.example

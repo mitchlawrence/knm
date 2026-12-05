@@ -17,7 +17,7 @@ const faceModelVersion = '@vladmandic/face-api-1.7.15/ssd_mobilenetv1'
 const consentVersion = 'biometric-consent-v1'
 const rateLimitBySession = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 50,
+  limit: 300,
   standardHeaders: 'draft-8',
   legacyHeaders: false,
 })
@@ -528,7 +528,8 @@ router.post(
         )
         const result = await client.query(
           `SELECT id, resident_number AS "residentNumber", full_name AS "fullName",
-                  sex, birth_date::text AS "birthDate"
+                  sex, birth_date::text AS "birthDate",
+                  estimated_age AS "estimatedAge"
            FROM residents WHERE id = $1 AND status = 'active'`,
           [parsed.data.residentId],
         )
