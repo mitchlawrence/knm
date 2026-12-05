@@ -78,6 +78,24 @@ export async function deleteAuthenticatedFile(
   })
 }
 
+function hasHttpStatus(error: unknown, statusCode: number) {
+  if (typeof error !== 'object' || error === null) {
+    return false
+  }
+
+  if ('http_code' in error && error.http_code === statusCode) {
+    return true
+  }
+
+  return (
+    'error' in error &&
+    typeof error.error === 'object' &&
+    error.error !== null &&
+    'http_code' in error.error &&
+    error.error.http_code === statusCode
+  )
+}
+
 export async function isAuthenticatedFileAvailable(
   publicId: string,
   resourceType: 'image' | 'raw',
@@ -89,12 +107,7 @@ export async function isAuthenticatedFileAvailable(
     })
     return true
   } catch (error) {
-    if (
-      typeof error === 'object' &&
-      error !== null &&
-      'http_code' in error &&
-      error.http_code === 404
-    ) {
+    if (hasHttpStatus(error, 404)) {
       return false
     }
 

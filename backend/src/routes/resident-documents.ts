@@ -160,10 +160,19 @@ async function listDocuments(
 
     const documents = await Promise.all(
       result.rows.map(async (document) => {
-        const fileAvailable = await isAuthenticatedFileAvailable(
-          document.cloudinaryPublicId,
-          document.cloudinaryResourceType,
-        )
+        let fileAvailable: boolean | null
+        try {
+          fileAvailable = await isAuthenticatedFileAvailable(
+            document.cloudinaryPublicId,
+            document.cloudinaryResourceType,
+          )
+        } catch (error) {
+          console.error('Resident document availability check failed.', {
+            documentId: document.id,
+            error,
+          })
+          fileAvailable = null
+        }
         const {
           cloudinaryPublicId: _publicId,
           cloudinaryResourceType: _resourceType,
@@ -175,10 +184,12 @@ async function listDocuments(
       }),
     )
 
-    response.status(200).json({ documents })
+    response.status(200).json({
+      documents: documents.filter((document) => document.fileAvailable !== false),
+    })
   } catch (error) {
     console.error('Resident document list request failed.', error)
-    response.status(503).json({ error: 'Resident documents are temporarily unavailable.' })
+    response.status(503).json({ error: 'Resident document metadata is temporarily unavailable.' })
   }
 }
 
@@ -366,16 +377,6 @@ router.get(
 
       if (!document) {
         response.status(404).json({ error: 'Resident document not found.' })
-        return
-      }
-
-      const fileAvailable = await isAuthenticatedFileAvailable(
-        document.cloudinaryPublicId,
-        document.cloudinaryResourceType,
-      )
-
-      if (!fileAvailable) {
-        response.status(410).json({ error: 'This document has been deleted from private storage.' })
         return
       }
 

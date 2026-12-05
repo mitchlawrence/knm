@@ -278,7 +278,7 @@ export interface ResidentDocument {
   fileSizeBytes: number
   otherDetail: string | null
   uploadedAt: string
-  fileAvailable: boolean
+  fileAvailable: boolean | null
 }
 
 export interface ResidentRoomAssignment {

@@ -215,7 +215,7 @@ export default function ResidentProfilePage() {
       try {
         const residentDocuments = await getResidentDocuments(residentKey)
         const photo = residentDocuments.find(
-          (document) => document.documentType === 'profile_photo' && document.fileAvailable,
+          (document) => document.documentType === 'profile_photo' && document.fileAvailable !== false,
         )
         if (photo) {
           const url = await getResidentDocumentDownloadUrl(photo.id, true)
@@ -983,8 +983,36 @@ export default function ResidentProfilePage() {
                 </form>
               )}
               <div className="mt-5 divide-y divide-stone-100">
-                {documents.map((document) => <div className="flex flex-wrap items-center justify-between gap-3 py-3" key={document.id}><div><p className="font-semibold text-ink">{document.fileName}</p><p className="mt-1 text-xs text-stone-600">{document.documentType === 'other' ? document.otherDetail : document.documentType.replaceAll('_', ' ')} · {Math.ceil(document.fileSizeBytes / 1024)} KB · {displayDateTime(document.uploadedAt)}</p></div>{document.fileAvailable ? <button className="min-h-9 rounded-md border border-[#dfcccc] px-3 text-sm font-semibold text-stone-700" onClick={() => void handleDownload(document)} type="button">Open</button> : <span className="min-h-9 rounded-md border border-[#dfcccc] px-3 py-1.5 text-sm font-semibold text-stone-500">Deleted</span>}</div>)}
-                {documents.length === 0 && <p className="py-4 text-sm text-stone-600">No documents uploaded.</p>}
+                {documents.some((document) => document.fileAvailable === null) && (
+                  <p className="py-3 text-sm text-amber-800" role="status">
+                    Cloudinary availability could not be verified. You can still try opening the file.
+                  </p>
+                )}
+                {documents.map((document) => (
+                  <div
+                    className="flex flex-wrap items-center justify-between gap-3 py-3"
+                    key={document.id}
+                  >
+                    <div>
+                      <p className="font-semibold text-ink">{document.fileName}</p>
+                      <p className="mt-1 text-xs text-stone-600">
+                        {document.documentType === 'other'
+                          ? document.otherDetail
+                          : document.documentType.replaceAll('_', ' ')}{' '}
+                        · {Math.ceil(document.fileSizeBytes / 1024)} KB ·{' '}
+                        {displayDateTime(document.uploadedAt)}
+                      </p>
+                    </div>
+                    <button
+                      className="min-h-9 rounded-md border border-[#dfcccc] px-3 text-sm font-semibold text-stone-700"
+                      onClick={() => void handleDownload(document)}
+                      type="button"
+                    >
+                      Open
+                    </button>
+                  </div>
+                ))}
+                {documents.length === 0 && <p className="py-4 text-sm text-stone-600">No available documents.</p>}
               </div>
             </section>
           )}
