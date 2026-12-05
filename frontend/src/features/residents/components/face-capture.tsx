@@ -27,6 +27,7 @@ interface FaceCaptureProps {
   disabled?: boolean
   onDescriptor: (descriptor: number[]) => void
   onPortrait?: (portrait: File) => void
+  onScanFailure?: () => void
 }
 
 function createPortrait(video: HTMLVideoElement, box: { x: number; y: number; width: number; height: number }) {
@@ -65,6 +66,7 @@ export default function FaceCapture({
   disabled = false,
   onDescriptor,
   onPortrait,
+  onScanFailure,
 }: FaceCaptureProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
@@ -126,6 +128,7 @@ export default function FaceCapture({
 
     setError('')
     setIsCapturing(true)
+    let descriptorReady = false
 
     try {
       setCaptureStep('Preparing camera frame…')
@@ -198,6 +201,7 @@ export default function FaceCapture({
         onPortrait(await createPortrait(video, portraitBox))
       }
       onDescriptor(averagedDescriptor)
+      descriptorReady = true
     } catch (captureError) {
       setError(
         captureError instanceof Error
@@ -207,6 +211,7 @@ export default function FaceCapture({
     } finally {
       setIsCapturing(false)
       setCaptureStep('')
+      if (!descriptorReady) onScanFailure?.()
     }
   }
 

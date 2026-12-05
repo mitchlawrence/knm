@@ -314,9 +314,15 @@ export interface ConfirmedIdentity {
   id: string
   residentNumber: string
   fullName: string
-  sex: 'female' | 'male' | 'unknown'
-  birthDate: string | null
-  estimatedAge: number | null
+  outdoorStatus: 'in' | 'out'
+}
+
+export interface IdentificationCandidate {
+  residentId: string
+  residentNumber: string
+  fullName: string
+  profilePhotoUrl: string | null
+  method: 'face' | 'qr' | 'manual'
 }
 
 interface ApiErrorResponse {
@@ -739,29 +745,35 @@ export async function enrollResidentFace(
 
 export async function identifyByFace(sessionId: string, descriptor: number[]) {
   return requestWorkflowApi<{
-    candidate: { residentId: string; method: 'face'; distance: number }
+    candidate: IdentificationCandidate & { method: 'face'; distance: number }
     caregiverConfirmationRequired: true
   }>('/identification/face', jsonRequest('POST', { sessionId, descriptor }))
 }
 
 export async function identifyByQr(sessionId: string, payload: string) {
   return requestWorkflowApi<{
-    candidate: { residentId: string; method: 'qr' }
+    candidate: IdentificationCandidate & { method: 'qr' }
     caregiverConfirmationRequired: true
   }>('/identification/qr', jsonRequest('POST', { sessionId, payload }))
 }
 
 export async function searchResidentsManually(sessionId: string, query: string) {
   return requestWorkflowApi<{
-    candidates: Array<{
-      residentId: string
-      residentNumber: string
-      fullName: string
-      method: 'manual'
-    }>
+    candidates: Array<IdentificationCandidate & { method: 'manual' }>
     faceFailures: number
     qrFailures: number
   }>('/identification/manual-search', jsonRequest('POST', { sessionId, query }))
+}
+
+export async function rejectResidentIdentity(
+  sessionId: string,
+  method: IdentificationCandidate['method'],
+  residentId: string,
+) {
+  return requestWorkflowApi<{ faceFailures: number; qrFailures: number }>(
+    '/identification/reject',
+    jsonRequest('POST', { sessionId, method, residentId }),
+  )
 }
 
 export async function confirmResidentIdentity(
@@ -774,6 +786,39 @@ export async function confirmResidentIdentity(
     jsonRequest('POST', { sessionId, method, residentId }),
   )
   return result.resident
+}
+
+type OutdoorMovementInput =
+  | {
+      sessionId: string
+      residentId: string
+      method: IdentificationCandidate['method']
+      eventType: 'out'
+      purposeKey:
+        | 'church_activity'
+        | 'medical_checkup'
+        | 'recreational_outing'
+        | 'family_visit'
+        | 'errand'
+        | 'other'
+      purposeOtherDetail: string | null
+      destination: string
+      expectedReturnAt: string
+      notes: string | null
+    }
+  | {
+      sessionId: string
+      residentId: string
+      method: IdentificationCandidate['method']
+      eventType: 'in'
+    }
+
+export async function recordOutdoorMovement(input: OutdoorMovementInput) {
+  const result = await requestWorkflowApi<{ event: OutdoorEvent }>(
+    '/identification/movement',
+    jsonRequest('POST', input),
+  )
+  return result.event
 }
 
 export async function issueResidentQrCredential(residentId: string) {
@@ -796,4 +841,12 @@ export async function getIdentificationFailureCounts(sessionId: string) {
     qrFailures: number
     manualSearchAvailable: boolean
   }>(`/identification/failure-counts?sessionId=${encodeURIComponent(sessionId)}`)
+}
+
+export async function recordIdentificationFailure(sessionId: string, method: 'face' | 'qr') {
+  return requestWorkflowApi<{
+    faceFailures: number
+    qrFailures: number
+    manualSearchAvailable: boolean
+  }>('/identification/failure', jsonRequest('POST', { sessionId, method }))
 }

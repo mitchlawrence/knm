@@ -87,7 +87,7 @@ export default function SignInPage({ context }: SignInPageProps) {
       }
 
       setAuthenticated(result.accessToken, result.session)
-      window.location.replace(context === 'mis' ? '/mis' : '/outdoor')
+      window.location.replace(context === 'mis' ? '/mis' : '/outdoor/identification')
     } catch {
       setError('The sign-in service could not be reached. Please try again.')
     } finally {
@@ -172,7 +172,7 @@ export default function SignInPage({ context }: SignInPageProps) {
               </div>
               <a
                 className="mt-5 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-wine-900 px-4 font-semibold text-white transition hover:bg-wine-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-wine-900"
-                href={session.context === 'mis' ? '/mis' : '/outdoor'}
+                href={session.context === 'mis' ? '/mis' : '/outdoor/identification'}
               >
                 Open {session.context === 'mis' ? 'MIS' : 'Outdoor'} workspace
                 <ArrowRight aria-hidden="true" size={17} />

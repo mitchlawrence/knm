@@ -2172,7 +2172,13 @@ router.get(
         `SELECT id, event_type AS "eventType", occurred_at AS "occurredAt", notes
          FROM resident_outdoor_events
          WHERE resident_id = $1
-         ORDER BY occurred_at DESC`,
+         UNION ALL
+         SELECT event.id, event.movement_type AS "eventType",
+                event.occurred_at AS "occurredAt", visit.notes
+         FROM outdoor_movement_events AS event
+         JOIN outdoor_visits AS visit ON visit.id = event.visit_id
+         WHERE visit.resident_id = $1
+         ORDER BY "occurredAt" DESC`,
         [residentId.data],
       )
       response.status(200).json({ events: result.rows })

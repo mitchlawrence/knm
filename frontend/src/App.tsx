@@ -104,7 +104,7 @@ export default function App() {
     return <RoomManagementPage />
   }
 
-  if (path === '/outdoor/identification') {
+  if (path === '/outdoor' || path === '/outdoor/identification') {
     return (
       <Suspense
         fallback={
